@@ -186,19 +186,21 @@ export class BrowserRunner {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      const finalUrl = win.webContents.getURL()
+      const isCaptcha = this.looksLikeCaptcha(finalUrl, message)
       browserViewManager.update({
         engine: args.engine,
         action: args.action,
-        url: win.webContents.getURL(),
-        status: 'navigation_error',
+        url: finalUrl,
+        status: isCaptcha ? 'captcha' : 'navigation_error',
         message,
       })
       return {
         ok: false,
         url: args.url,
-        finalUrl: win.webContents.getURL(),
+        finalUrl,
         error: {
-          code: message.toLowerCase().includes('timeout') ? 'timeout' : 'navigation_error',
+          code: isCaptcha ? 'captcha' : message.toLowerCase().includes('timeout') ? 'timeout' : 'navigation_error',
           message,
         },
         tookMs: Date.now() - startedAt,
@@ -244,6 +246,11 @@ export class BrowserRunner {
       await new Promise(resolve => setTimeout(resolve, 500))
     }
     return 'timeout'
+  }
+
+  private looksLikeCaptcha(url: string, message: string): boolean {
+    const text = `${url} ${message}`.toLowerCase()
+    return text.includes('captcha') || text.includes('checkcaptchafast') || text.includes('verify')
   }
 }
 
