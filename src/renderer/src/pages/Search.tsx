@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search as SearchIcon, Loader2, Copy, Globe, Newspaper, ImageIcon, Monitor } from 'lucide-react'
+import { Search as SearchIcon, Loader2, Copy, Globe, Newspaper, ImageIcon, Monitor, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import type { Provider } from '@/types/electron'
 
 type SearchAction = 'search' | 'news' | 'image'
 type SearchMode = 'fast' | 'any' | 'balanced'
-type Engine = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+type Engine = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
+type PageTab = 'search' | 'ai'
 
 type SearchEnvelope = {
   query?: { text: string; engines_requested: Engine[] }
@@ -53,14 +55,13 @@ type BrowserViewStatus = {
   updatedAt: number
 }
 
-const ENGINES: Engine[] = ['bing', 'baidu', 'duckduckgo', 'google']
+const ENGINES: Engine[] = ['bing', 'baidu', 'duckduckgo', 'google', 'yandex', 'ecosia']
 const QUERY_POOL = [
   'TypeScript decorators',
   'Electron BrowserWindow documentation',
   'OpenAI API streaming',
   'Vite React TypeScript',
   'Node.js URLSearchParams',
-  'Chat2API GitHub',
   'Rust async runtime',
   '天气 API 示例',
   'TypeScript 泛型 教程',
@@ -71,7 +72,14 @@ function pickRandomQuery(): string {
   return QUERY_POOL[Math.floor(Math.random() * QUERY_POOL.length)]
 }
 
+function getResultContext(envelope: SearchEnvelope | null): string {
+  return (envelope?.results || []).slice(0, 8).map((item, index) => (
+    `[${index + 1}] ${item.title}\nURL: ${item.url}\nSource: ${item.engine} / ${item.domain}\nSnippet: ${item.snippet}`
+  )).join('\n\n')
+}
+
 export function Search() {
+  const [tab, setTab] = useState<PageTab>('search')
   const [query, setQuery] = useState(pickRandomQuery)
   const [action, setAction] = useState<SearchAction>('search')
   const [mode, setMode] = useState<SearchMode>('balanced')
@@ -81,15 +89,29 @@ export function Search() {
   const [dedupe, setDedupe] = useState(true)
   const [merge, setMerge] = useState(true)
   const [loading, setLoading] = useState(false)
+  const [aiLoading, setAiLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SearchEnvelope | null>(null)
+  const [aiAnswer, setAiAnswer] = useState('')
   const [browserView, setBrowserView] = useState<BrowserViewStatus | null>(null)
   const [proxyBase, setProxyBase] = useState('http://127.0.0.1:8080')
+  const [chatProviders, setChatProviders] = useState<Provider[]>([])
+  const [selectedProviderId, setSelectedProviderId] = useState('')
+  const [selectedModel, setSelectedModel] = useState('')
 
   useEffect(() => {
     window.electronAPI?.config?.get?.().then((config: any) => {
       if (config?.proxyHost && config?.proxyPort) {
         setProxyBase(`http://${config.proxyHost}:${config.proxyPort}`)
+      }
+    }).catch(() => {})
+    window.electronAPI?.providers?.getAll?.().then((providers: Provider[]) => {
+      const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
+      setChatProviders(enabledChatProviders)
+      const first = enabledChatProviders[0]
+      if (first) {
+        setSelectedProviderId(first.id)
+        setSelectedModel(first.supportedModels?.[0] || '')
       }
     }).catch(() => {})
   }, [])
@@ -119,7 +141,7 @@ export function Search() {
     return `${proxyBase}/v1/search/${engine}/${action}?${params.toString()}`
   }, [action, dedupe, engines, limit, mega, merge, mode, proxyBase, query])
 
-  const runSearch = async () => {
+  const runSearch = async (): Promise<SearchEnvelope | null> => {
     setLoading(true)
     setError(null)
     try {
@@ -128,11 +150,54 @@ export function Search() {
       setResult(data)
       if (!response.ok) {
         setError(data.message || data.reason || 'Search failed')
+        return null
       }
+      return data
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runAiSearch = async () => {
+    setAiLoading(true)
+    setAiAnswer('')
+    setError(null)
+    try {
+      const searchData = await runSearch()
+      const context = getResultContext(searchData)
+      if (!context) {
+        setError('Search returned no usable context for AI Search.')
+        return
+      }
+      const response = await fetch(`${proxyBase}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Provider-Id': selectedProviderId,
+        },
+        body: JSON.stringify({
+          model: selectedModel,
+          stream: false,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: '你是一个搜索结果总结助手。只基于提供的搜索结果回答，保留引用编号。' },
+            { role: 'user', content: `问题：${query}\n\n搜索结果：\n${context}\n\n请给出简洁答案，并列出引用。` },
+          ],
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data?.error?.message || data?.message || 'AI Search failed')
+        return
+      }
+      setAiAnswer(data?.choices?.[0]?.message?.content || JSON.stringify(data))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setLoading(false)
+      setAiLoading(false)
     }
   }
 
@@ -147,17 +212,35 @@ export function Search() {
     })
   }
 
+  const selectedProvider = chatProviders.find(provider => provider.id === selectedProviderId)
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Search</h1>
-          <p className="text-sm text-muted-foreground">OpenSERP-style traditional search powered by Electron browser execution.</p>
+          <p className="text-sm text-muted-foreground">OpenSERP-style traditional search and AI Search through the existing Chat2API proxy.</p>
         </div>
         <Button variant="outline" onClick={() => navigator.clipboard.writeText(apiUrl)}>
           <Copy className="mr-2 h-4 w-4" />
           Copy API URL
         </Button>
+      </div>
+
+      <div className="flex gap-2 border-b border-border">
+        {([
+          ['search', SearchIcon, 'Search'],
+          ['ai', Sparkles, 'AI Search'],
+        ] as const).map(([value, Icon, label]) => (
+          <button
+            key={value}
+            onClick={() => setTab(value)}
+            className={`inline-flex h-10 items-center gap-2 border-b-2 px-3 text-sm ${tab === value ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="rounded-lg border border-border bg-card p-4">
@@ -166,15 +249,15 @@ export function Search() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && runSearch()}
+              onKeyDown={(event) => event.key === 'Enter' && (tab === 'ai' ? runAiSearch() : runSearch())}
               className="h-10 flex-1 rounded-md border border-input bg-background px-3 text-sm"
               placeholder="Search query"
             />
             <Button variant="outline" onClick={() => setQuery(pickRandomQuery())}>Random</Button>
           </div>
-          <Button onClick={runSearch} disabled={loading || !query.trim()}>
-            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SearchIcon className="mr-2 h-4 w-4" />}
-            Search
+          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={loading || aiLoading || !query.trim() || (tab === 'ai' && !selectedModel)}>
+            {loading || aiLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : tab === 'ai' ? <Sparkles className="mr-2 h-4 w-4" /> : <SearchIcon className="mr-2 h-4 w-4" />}
+            {tab === 'ai' ? 'AI Search' : 'Search'}
           </Button>
         </div>
 
@@ -227,6 +310,31 @@ export function Search() {
           </div>
         </div>
 
+        {tab === 'ai' && (
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <label className="space-y-2 text-sm">
+              <span className="text-muted-foreground">LLM provider</span>
+              <select
+                value={selectedProviderId}
+                onChange={(event) => {
+                  const next = chatProviders.find(provider => provider.id === event.target.value)
+                  setSelectedProviderId(event.target.value)
+                  setSelectedModel(next?.supportedModels?.[0] || '')
+                }}
+                className="h-10 w-full rounded-md border border-input bg-background px-3"
+              >
+                {chatProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+              </select>
+            </label>
+            <label className="space-y-2 text-sm">
+              <span className="text-muted-foreground">Model</span>
+              <select value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3">
+                {(selectedProvider?.supportedModels || []).map(model => <option key={model} value={model}>{model}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap gap-2">
           {ENGINES.map((engine) => (
             <button
@@ -247,6 +355,13 @@ export function Search() {
       {error && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {tab === 'ai' && aiAnswer && (
+        <div className="rounded-lg border border-border bg-card p-4">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-medium"><Sparkles className="h-4 w-4" />AI Answer</h2>
+          <div className="whitespace-pre-wrap text-sm leading-6 text-foreground">{aiAnswer}</div>
         </div>
       )}
 

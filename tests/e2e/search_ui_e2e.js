@@ -22,9 +22,13 @@ function main() {
   assert.match(en, /"search": "Search"/, 'English nav translation is missing')
   assert.match(zh, /"search": "搜索"/, 'Chinese nav translation is missing')
   assert.match(page, /Browser View/, 'Browser View panel is missing')
+  assert.match(page, /AI Search/, 'AI Search tab is missing')
+  assert.match(page, /\/v1\/chat\/completions/, 'AI Search chat completion call is missing')
   assert.match(page, /Provider/, 'Provider selection UI is missing')
   assert.match(page, /Selected provider/, 'Single provider option is missing')
   assert.match(page, /\/v1\/search\/mega/, 'Mega search API call is missing')
+  assert.match(page, /yandex/, 'Yandex engine is missing from Search page')
+  assert.match(page, /ecosia/, 'Ecosia engine is missing from Search page')
   assert.match(page, /\/v1\/search\/browser-view\/status/, 'Browser View status polling is missing')
 }
 

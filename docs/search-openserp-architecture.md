@@ -153,7 +153,7 @@ Search should use OpenSERP-like names and shapes.
 ```ts
 export type SearchAction = 'search' | 'news' | 'image'
 export type SearchMode = 'fast' | 'any' | 'balanced'
-export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
 
 export interface SearchQuery {
   text: string
@@ -228,8 +228,10 @@ export interface Provider {
     engine?: SearchEngineId
     supportedActions?: SearchAction[]
     defaultLang?: string
+    defaultRegion?: string
     timeoutMs?: number
     cacheTtlMs?: number
+    proxyMode?: 'system' | 'none'
     useBrowserProfile?: boolean
     viewModeEnabled?: boolean
   }
@@ -249,6 +251,8 @@ search-bing        -> engine: bing
 search-baidu       -> engine: baidu
 search-duckduckgo  -> engine: duckduckgo
 search-google      -> engine: google
+search-yandex      -> engine: yandex
+search-ecosia      -> engine: ecosia
 ```
 
 Supported actions:
@@ -258,6 +262,8 @@ bing: web, news
 baidu: web, news
 duckduckgo: web, news if stable; otherwise web with structured unsupported for news
 google: web, news
+yandex: web
+ecosia: web
 ```
 
 ## Public API
@@ -275,7 +281,7 @@ GET /v1/search/:engine/image?text=...&limit=10
 Mega endpoints:
 
 ```http
-GET /v1/search/mega/search?text=...&engines=bing,baidu,duckduckgo,google&mode=balanced&dedupe=true&merge=true
+GET /v1/search/mega/search?text=...&engines=bing,baidu,duckduckgo,google,yandex,ecosia&mode=balanced&dedupe=true&merge=true
 GET /v1/search/mega/news?text=...&engines=bing,baidu,google&mode=balanced&dedupe=true&merge=true
 GET /v1/search/mega/image?text=...&engines=bing,google&mode=balanced
 GET /v1/search/mega/engines
@@ -474,11 +480,12 @@ Required controls:
 - query input
 - action tabs: Web, News, Image
 - mode selector: single engine or mega
-- engine selector: Bing, Baidu, DuckDuckGo, Google
+- engine selector: Bing, Baidu, DuckDuckGo, Google, Yandex, Ecosia
 - mega mode selector: fast, any, balanced
 - dedupe and merge toggles
 - limit input
 - Browser View mode selector: Hidden, Dock, Window
+- Search / AI Search tabs. AI Search reuses the same search controls, then calls `/v1/chat/completions` through the existing Chat2API proxy with a selected LLM provider/model. The selected provider is passed through `X-Provider-Id` so the existing load balancer can honor it without adding a second chat path.
 
 Required output:
 
@@ -492,6 +499,7 @@ Required output:
 Search provider management:
 
 - Providers page should continue to manage enabled state.
+- Providers page should expose search provider settings for language, region, timeout, cache TTL, proxy mode, supported actions, and Browser View status recording.
 - Search page filters providers by `capabilities.includes('search')`.
 
 ## Randomized E2E Search Content

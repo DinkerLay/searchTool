@@ -70,6 +70,18 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           title: 'h3, a[role="heading"], div[role="heading"]',
           snippet: '.VwiC3b, .IsZvec, .GI74Re, .aCOpRe, span',
           source: '.NJjxre, cite, .qLRx3b'
+        },
+        yandex: {
+          item: 'li[data-fast], li.serp-item',
+          title: 'h2, a.OrganicTitle-Link',
+          snippet: 'span.OrganicTextContentSpan, div.OrganicText, .TextContainer',
+          source: 'a.OrganicTitle-Link, cite, .Path'
+        },
+        ecosia: {
+          item: '[data-test-id="mainline-result-web"], [data-test-id="mainline-result-ad"]',
+          title: '[data-test-id="result-title"], h2, a',
+          snippet: '[data-test-id="result-description"], p',
+          source: '[data-test-id="result-link"], cite'
         }
       };
       const config = configs[engine];

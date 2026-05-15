@@ -18,7 +18,7 @@ export type AccountStatus = 'active' | 'inactive' | 'expired' | 'error'
 export type ProviderType = 'builtin' | 'custom'
 
 export type ProviderCapability = 'chat' | 'search'
-export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
 export type SearchAction = 'search' | 'news' | 'image'
 
 /**
@@ -165,8 +165,10 @@ export interface Provider {
     engine?: SearchEngineId
     supportedActions?: SearchAction[]
     defaultLang?: string
+    defaultRegion?: string
     timeoutMs?: number
     cacheTtlMs?: number
+    proxyMode?: 'system' | 'none'
     useBrowserProfile?: boolean
     viewModeEnabled?: boolean
   }

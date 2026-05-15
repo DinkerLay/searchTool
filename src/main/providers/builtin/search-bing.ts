@@ -15,12 +15,13 @@ export const searchBingConfig: BuiltinProviderConfig = {
     engine: 'bing',
     supportedActions: ['search', 'news'],
     defaultLang: 'en-US',
+    defaultRegion: 'us',
     timeoutMs: 30000,
     cacheTtlMs: 300000,
+    proxyMode: 'system',
     useBrowserProfile: true,
   },
   credentialFields: [],
 }
 
 export default searchBingConfig
-

@@ -8,6 +8,7 @@ import { browserViewManager } from './BrowserViewManager'
 export interface BrowserRunnerOptions {
   timeoutMs?: number
   requestId: string
+  proxyMode?: 'system' | 'none'
 }
 
 export class BrowserRunner {
@@ -25,7 +26,7 @@ export class BrowserRunner {
     const timeoutMs = args.options.timeoutMs || 30000
     const partition = `persist:search-${args.engine}`
     const searchSession = session.fromPartition(partition)
-    const proxyMode = storeManager.getConfig().oauthProxyMode || 'system'
+    const proxyMode = args.options.proxyMode || storeManager.getConfig().oauthProxyMode || 'system'
 
     const showWindow = process.env.SEARCH_BROWSER_VIEW === 'window' || process.env.SEARCH_E2E_HEADFUL === '1'
     const win = new BrowserWindow({

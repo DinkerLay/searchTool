@@ -4,6 +4,8 @@ import { BingSearchEngine } from './bing/engine'
 import { BaiduSearchEngine } from './baidu/engine'
 import { DuckDuckGoSearchEngine } from './duckduckgo/engine'
 import { GoogleSearchEngine } from './google/engine'
+import { YandexSearchEngine } from './yandex/engine'
+import { EcosiaSearchEngine } from './ecosia/engine'
 
 class SearchEngineRegistry {
   private engines = new Map<SearchEngineId, SearchEngine>()
@@ -13,6 +15,8 @@ class SearchEngineRegistry {
     this.register(new BaiduSearchEngine())
     this.register(new DuckDuckGoSearchEngine())
     this.register(new GoogleSearchEngine())
+    this.register(new YandexSearchEngine())
+    this.register(new EcosiaSearchEngine())
   }
 
   register(engine: SearchEngine): void {
@@ -33,4 +37,3 @@ class SearchEngineRegistry {
 }
 
 export const searchEngineRegistry = new SearchEngineRegistry()
-

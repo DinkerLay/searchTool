@@ -28,6 +28,10 @@ export abstract class BaseBrowserSearchEngine implements SearchEngine {
           : '.result, [data-testid="result"]'
       case 'google':
         return action === 'news' ? 'div.SoaBEf, g-card, div.MjjYud, div.Gx5Zad' : 'div.g, div.MjjYud, div.Gx5Zad'
+      case 'yandex':
+        return 'li[data-fast], li.serp-item'
+      case 'ecosia':
+        return "[data-test-id='mainline-result-web'], [data-test-id='mainline-result-ad']"
     }
   }
 
@@ -37,6 +41,8 @@ export abstract class BaseBrowserSearchEngine implements SearchEngine {
         return 'form#captcha-form, #recaptcha, iframe[src*="recaptcha"]'
       case 'baidu':
         return '#wappass, .vcode, input[name="verifycode"]'
+      case 'yandex':
+        return 'div.CheckboxCaptcha'
       default:
         return undefined
     }
@@ -61,6 +67,8 @@ export abstract class BaseBrowserSearchEngine implements SearchEngine {
 
     const timeoutMs = process.env.SEARCH_BROWSER_TIMEOUT_MS
       ? Number(process.env.SEARCH_BROWSER_TIMEOUT_MS)
+      : query.timeoutMs
+        ? query.timeoutMs
       : query.limit > 20 ? 45000 : 30000
 
     const runResult = await browserRunner.run({
@@ -73,6 +81,7 @@ export abstract class BaseBrowserSearchEngine implements SearchEngine {
       options: {
         timeoutMs,
         requestId,
+        proxyMode: query.proxyMode,
       },
     })
 

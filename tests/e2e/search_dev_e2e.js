@@ -126,7 +126,7 @@ async function main() {
   const base = `http://${host}:${port}`
   const seed = process.env.SEARCH_E2E_SEED || String(Date.now())
   const actions = (process.env.SEARCH_DEV_E2E_ACTIONS || 'search,news').split(',').map(s => s.trim()).filter(Boolean)
-  const engines = (process.env.SEARCH_DEV_E2E_ENGINES || 'bing,google').split(',').map(s => s.trim()).filter(Boolean)
+  const engines = (process.env.SEARCH_DEV_E2E_ENGINES || 'bing,baidu,duckduckgo,google,yandex,ecosia').split(',').map(s => s.trim()).filter(Boolean)
   const timeoutMs = Number(process.env.SEARCH_DEV_E2E_TIMEOUT_MS || 180000)
   const queries = Object.fromEntries(actions.map(action => [
     action,
@@ -162,10 +162,11 @@ async function main() {
     assert.ok(Array.isArray(enginesResponse.engines), 'Engine list response is malformed')
     const supportedActionsByEngine = Object.fromEntries(enginesResponse.engines.map(engine => [engine.id, engine.supported_actions || []]))
     for (const engine of engines) {
-      assert.ok(
-        enginesResponse.engines.some(item => item.id === engine),
-        `Required search engine is not registered: ${engine}`
-      )
+      const engineConfig = enginesResponse.engines.find(item => item.id === engine)
+      assert.ok(engineConfig, `Required search engine is not registered: ${engine}`)
+      assert.equal(engineConfig.enabled, true, `Required search provider is disabled: ${engine}`)
+      assert.ok(engineConfig.provider_id, `Required search engine has no provider mapping: ${engine}`)
+      assert.ok(engineConfig.config?.proxyMode, `Required search engine has no provider proxy config: ${engine}`)
     }
 
     const initialStats = await waitForJson(`${base}/v1/search/stats`, 30000)

@@ -101,7 +101,7 @@ async function setupApp(): Promise<void> {
 
   await loadAppContent(mainWindow)
 
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env.NODE_ENV === 'development' && process.env.CHAT2API_OPEN_DEVTOOLS === '1') {
     openDevTools()
   }
 }

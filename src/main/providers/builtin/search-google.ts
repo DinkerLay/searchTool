@@ -15,12 +15,13 @@ export const searchGoogleConfig: BuiltinProviderConfig = {
     engine: 'google',
     supportedActions: ['search', 'news'],
     defaultLang: 'en-US',
+    defaultRegion: 'us',
     timeoutMs: 30000,
     cacheTtlMs: 300000,
+    proxyMode: 'system',
     useBrowserProfile: true,
   },
   credentialFields: [],
 }
 
 export default searchGoogleConfig
-

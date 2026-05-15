@@ -140,8 +140,8 @@ router.post('/completions', async (ctx: Context) => {
   }
 
   const config = storeManager.getConfig()
-  const preferredProviderId = modelMapper.getPreferredProvider(request.model)
-  const preferredAccountId = modelMapper.getPreferredAccount(request.model)
+  const preferredProviderId = String(ctx.headers['x-provider-id'] || '') || modelMapper.getPreferredProvider(request.model)
+  const preferredAccountId = String(ctx.headers['x-account-id'] || '') || modelMapper.getPreferredAccount(request.model)
 
   const selection = loadBalancer.selectAccount(
     request.model,

@@ -260,6 +260,8 @@ export async function registerIpcHandlers(mainWindow: BrowserWindow | null): Pro
     description?: string
     supportedModels?: string[]
     credentialFields?: CredentialField[]
+    capabilities?: Provider['capabilities']
+    searchConfig?: Provider['searchConfig']
   }): Promise<Provider> => {
     return CustomProviderManager.create(data)
   })

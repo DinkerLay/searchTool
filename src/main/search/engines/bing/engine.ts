@@ -15,6 +15,10 @@ export class BingSearchEngine extends BaseBrowserSearchEngine {
     if (query.lang) {
       url.searchParams.set('setlang', query.lang.toLowerCase())
     }
+    if (query.region) {
+      url.searchParams.set('cc', query.region.toLowerCase())
+      url.searchParams.set('mkt', this.toMarket(query.lang, query.region))
+    }
     return url.toString()
   }
 
@@ -24,5 +28,10 @@ export class BingSearchEngine extends BaseBrowserSearchEngine {
     if (query.file) parts.push(`filetype:${query.file}`)
     return parts.join(' ')
   }
-}
 
+  private toMarket(lang?: string, region?: string): string {
+    const language = (lang || 'en-US').split('-')[0].toLowerCase()
+    const country = (region || 'us').toUpperCase()
+    return `${language}-${country}`
+  }
+}

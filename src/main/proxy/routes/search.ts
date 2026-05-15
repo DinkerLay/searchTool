@@ -1,6 +1,7 @@
 import Router from '@koa/router'
 import type { Context } from 'koa'
 import { storeManager } from '../../store/store'
+import type { Provider } from '../../store/types'
 import { searchGateway } from '../../search/SearchGateway'
 import { SearchError, SearchErrorReason } from '../../search/core/errors'
 import { SEARCH_ENGINES, SearchAction, SearchEngineId, SearchMode, SearchQuery } from '../../search/core/types'
@@ -34,6 +35,51 @@ function parseEngines(value: unknown): SearchEngineId[] | undefined {
   return valid.length ? valid : undefined
 }
 
+function isSearchProvider(provider: Provider): boolean {
+  return provider.enabled && Boolean(provider.capabilities?.includes('search') && provider.searchConfig?.engine)
+}
+
+function getSearchProviders(): Provider[] {
+  return storeManager.getProviders().filter(isSearchProvider)
+}
+
+function getSearchProvider(engine: SearchEngineId, action: SearchAction): Provider | undefined {
+  return getSearchProviders().find(provider => {
+    const config = provider.searchConfig
+    return config?.engine === engine && (!config.supportedActions || config.supportedActions.includes(action))
+  })
+}
+
+function getConfiguredEngines(action: SearchAction, requested?: SearchEngineId[]): SearchEngineId[] {
+  const configured = getSearchProviders()
+    .filter(provider => {
+      const config = provider.searchConfig
+      return config?.engine && (!config.supportedActions || config.supportedActions.includes(action))
+    })
+    .map(provider => provider.searchConfig!.engine!)
+
+  const uniqueConfigured = Array.from(new Set(configured))
+  if (!requested?.length) return uniqueConfigured
+  return requested.filter(engine => uniqueConfigured.includes(engine))
+}
+
+function applySearchProviderDefaults(query: SearchQuery, engines: SearchEngineId[], action: SearchAction): SearchQuery {
+  const primaryProvider = engines
+    .map(engine => getSearchProvider(engine, action))
+    .find((provider): provider is Provider => Boolean(provider))
+  const config = primaryProvider?.searchConfig
+  if (!config) return { ...query, engines }
+  return {
+    ...query,
+    engines,
+    lang: query.lang || config.defaultLang,
+    region: query.region || config.defaultRegion,
+    timeoutMs: query.timeoutMs || config.timeoutMs,
+    cacheTtlMs: query.cacheTtlMs || config.cacheTtlMs,
+    proxyMode: query.proxyMode || config.proxyMode,
+  }
+}
+
 function parseQuery(ctx: Context, body: Record<string, any> = {}): SearchQuery {
   const source = { ...ctx.query, ...body }
   const text = String(source.text || source.q || '').trim()
@@ -46,6 +92,10 @@ function parseQuery(ctx: Context, body: Record<string, any> = {}): SearchQuery {
   return {
     text,
     lang: source.lang ? String(source.lang) : undefined,
+    region: source.region ? String(source.region) : undefined,
+    timeoutMs: source.timeoutMs ? Math.max(Number(source.timeoutMs), 1000) : undefined,
+    cacheTtlMs: source.cacheTtlMs ? Math.max(Number(source.cacheTtlMs), 0) : undefined,
+    proxyMode: source.proxyMode === 'none' ? 'none' : source.proxyMode === 'system' ? 'system' : undefined,
     date: source.date ? String(source.date) : undefined,
     file: source.file ? String(source.file) : undefined,
     site: source.site ? String(source.site) : undefined,
@@ -107,8 +157,17 @@ function recordSearchLog(ctx: Context, args: {
 }
 
 router.get('/mega/engines', async (ctx) => {
+  const providers = getSearchProviders()
   ctx.body = {
-    engines: searchGateway.listEngines(),
+    engines: searchGateway.listEngines().map(engine => {
+      const provider = providers.find(item => item.searchConfig?.engine === engine.id)
+      return {
+        ...engine,
+        provider_id: provider?.id,
+        enabled: Boolean(provider),
+        config: provider?.searchConfig,
+      }
+    }),
   }
 })
 
@@ -161,7 +220,12 @@ router.get('/mega/:action', async (ctx) => {
     if (!ACTIONS.includes(action)) {
       throw new SearchError(SearchErrorReason.UnsupportedAction, `Unsupported search action: ${action}`, 400)
     }
-    query = parseQuery(ctx)
+    const parsed = parseQuery(ctx)
+    const engines = getConfiguredEngines(action, parsed.engines)
+    if (engines.length === 0) {
+      throw new SearchError(SearchErrorReason.NoEngines, 'No enabled search providers for this request', 503)
+    }
+    query = applySearchProviderDefaults(parsed, engines, action)
     const envelope = await searchGateway.megaSearch(action, query)
     ctx.body = envelope
     recordSearchLog(ctx, {
@@ -196,7 +260,11 @@ router.get('/:engine/:action', async (ctx) => {
     if (!ACTIONS.includes(action)) {
       throw new SearchError(SearchErrorReason.UnsupportedAction, `Unsupported search action: ${action}`, 400)
     }
-    query = parseQuery(ctx)
+    const provider = getSearchProvider(engine, action)
+    if (!provider) {
+      throw new SearchError(SearchErrorReason.EngineUnavailable, `Search provider is disabled or does not support ${action}: ${engine}`, 503)
+    }
+    query = applySearchProviderDefaults(parseQuery(ctx), [engine], action)
     const envelope = await searchGateway.search(engine, action, query)
     ctx.body = envelope
     recordSearchLog(ctx, {
@@ -228,8 +296,19 @@ router.post('/', async (ctx) => {
     if (!ACTIONS.includes(action)) {
       throw new SearchError(SearchErrorReason.UnsupportedAction, `Unsupported search action: ${action}`, 400)
     }
-    query = parseQuery(ctx, body)
+    const parsed = parseQuery(ctx, body)
     const engine = body.engine ? String(body.engine).toLowerCase() as SearchEngineId : undefined
+    if (engine && !SEARCH_ENGINES.includes(engine)) {
+      throw new SearchError(SearchErrorReason.UnknownEngine, `Unknown search engine: ${engine}`, 404)
+    }
+    const engines = engine ? [engine] : getConfiguredEngines(action, parsed.engines)
+    if (engines.length === 0) {
+      throw new SearchError(SearchErrorReason.NoEngines, 'No enabled search providers for this request', 503)
+    }
+    if (engine && !getSearchProvider(engine, action)) {
+      throw new SearchError(SearchErrorReason.EngineUnavailable, `Search provider is disabled or does not support ${action}: ${engine}`, 503)
+    }
+    query = applySearchProviderDefaults(parsed, engines, action)
     const envelope = engine
       ? await searchGateway.search(engine, action, query)
       : await searchGateway.megaSearch(action, query)

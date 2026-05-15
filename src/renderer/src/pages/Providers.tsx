@@ -15,6 +15,7 @@ import {
   AddAccountDialog,
   AccountDetail,
   ProviderFilter,
+  SearchProviderSettingsDialog,
 } from '@/components/providers'
 import { ModelEditor } from '@/components/models/ModelEditor'
 import type { 
@@ -51,6 +52,7 @@ export function Providers() {
   
   const [showModelEditor, setShowModelEditor] = useState(false)
   const [modelEditorProvider, setModelEditorProvider] = useState<{ id: string; name: string } | null>(null)
+  const [searchSettingsProvider, setSearchSettingsProvider] = useState<Provider | null>(null)
   
   useEffect(() => {
     if (hasLoadedRef.current) return
@@ -282,6 +284,33 @@ export function Providers() {
     }
   }
 
+  const handleManageSearchSettings = (providerId: string) => {
+    const provider = store.providers.find(p => p.id === providerId)
+    if (provider?.capabilities?.includes('search')) {
+      setSearchSettingsProvider(provider)
+    }
+  }
+
+  const handleSaveSearchSettings = async (providerId: string, updates: Partial<Provider>) => {
+    try {
+      const updated = await window.electronAPI.providers.update(providerId, updates)
+      if (updated) {
+        store.updateProvider(providerId, updated)
+        toast({
+          title: '搜索配置已更新',
+          description: '新的语言、地区、代理和超时配置会在下一次搜索生效。',
+        })
+      }
+    } catch (error) {
+      toast({
+        title: t('providers.updateFailed'),
+        description: error instanceof Error ? error.message : t('providers.operationFailed'),
+        variant: 'destructive',
+      })
+      throw error
+    }
+  }
+
   const handleManageAccounts = (providerId: string) => {
     store.setSelectedProviderId(providerId)
     setViewMode('accounts')
@@ -301,6 +330,8 @@ export function Providers() {
         description: provider.description,
         supportedModels: provider.supportedModels,
         credentialFields: provider.credentialFields,
+        capabilities: provider.capabilities,
+        searchConfig: provider.searchConfig,
       })
       store.addProvider(newProvider)
       targetProvider = newProvider
@@ -704,6 +735,7 @@ export function Providers() {
                 onManageAccounts={handleManageAccounts}
                 onUpdateModels={handleUpdateModels}
                 onManageModels={handleManageModels}
+                onManageSearchSettings={handleManageSearchSettings}
               />
             ))}
           </div>
@@ -747,6 +779,15 @@ export function Providers() {
           providerName={modelEditorProvider.name}
         />
       )}
+
+      <SearchProviderSettingsDialog
+        open={Boolean(searchSettingsProvider)}
+        provider={searchSettingsProvider}
+        onOpenChange={(open) => {
+          if (!open) setSearchSettingsProvider(null)
+        }}
+        onSave={handleSaveSearchSettings}
+      />
     </div>
   )
 }

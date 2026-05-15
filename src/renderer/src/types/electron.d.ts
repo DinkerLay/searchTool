@@ -93,6 +93,8 @@ interface ProvidersAPI {
     description?: string
     supportedModels?: string[]
     credentialFields?: CredentialField[]
+    capabilities?: Provider['capabilities']
+    searchConfig?: Provider['searchConfig']
   }) => Promise<Provider>
   update: (id: string, updates: Partial<Provider>) => Promise<Provider | null>
   delete: (id: string) => Promise<boolean>

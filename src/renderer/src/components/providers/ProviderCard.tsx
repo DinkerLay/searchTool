@@ -59,6 +59,7 @@ interface ProviderCardProps {
   onManageAccounts: (id: string) => void
   onUpdateModels?: (id: string) => void
   onManageModels?: (id: string) => void
+  onManageSearchSettings?: (id: string) => void
   className?: string
 }
 
@@ -81,10 +82,12 @@ export function ProviderCard({
   onManageAccounts,
   onUpdateModels,
   onManageModels,
+  onManageSearchSettings,
   className,
 }: ProviderCardProps) {
   const { t } = useTranslation()
   const isBuiltin = provider.type === 'builtin'
+  const isSearchProvider = provider.capabilities?.includes('search')
   const icon = providerIcons[provider.id]
   const currentStatus = provider.status || status || 'unknown'
 
@@ -167,6 +170,12 @@ export function ProviderCard({
                 <RefreshCw className="mr-2 h-4 w-4" />
                 {t('providers.checkStatus')}
               </DropdownMenuItem>
+              {isSearchProvider && (
+                <DropdownMenuItem onClick={() => onManageSearchSettings?.(provider.id)}>
+                  <Settings className="mr-2 h-4 w-4" />
+                  搜索配置
+                </DropdownMenuItem>
+              )}
               {isBuiltin && (
                 <DropdownMenuItem onClick={() => onManageModels?.(provider.id)}>
                   <Settings className="mr-2 h-4 w-4" />
@@ -208,32 +217,41 @@ export function ProviderCard({
         <div className="flex items-center justify-between">
           <div className="grid grid-cols-3 gap-4 text-sm flex-1">
             <div className="flex flex-col">
-              <span className="text-muted-foreground text-xs">{t('providers.accounts')}</span>
+              <span className="text-muted-foreground text-xs">{isSearchProvider ? '引擎' : t('providers.accounts')}</span>
               <span className="font-medium">
-                {activeAccountCount} / {accountCount} {t('providers.online').toLowerCase()}
+                {isSearchProvider
+                  ? provider.searchConfig?.engine || '-'
+                  : `${activeAccountCount} / ${accountCount} ${t('providers.online').toLowerCase()}`}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-muted-foreground text-xs">{t('providers.models')}</span>
+              <span className="text-muted-foreground text-xs">{isSearchProvider ? '搜索类型' : t('providers.models')}</span>
               <span className="font-medium">
-                {provider.supportedModels?.length || 0}
+                {isSearchProvider
+                  ? provider.searchConfig?.supportedActions?.join(', ') || 'search'
+                  : provider.supportedModels?.length || 0}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-muted-foreground text-xs">{t('providers.authType')}</span>
+              <span className="text-muted-foreground text-xs">{isSearchProvider ? '代理' : t('providers.authType')}</span>
               <span className="font-medium text-xs truncate">
-                {getAuthTypeLabel(provider.authType)}
+                {isSearchProvider ? provider.searchConfig?.proxyMode || 'system' : getAuthTypeLabel(provider.authType)}
               </span>
             </div>
           </div>
           
           <Button
             size="sm"
-            variant={accountCount === 0 ? 'default' : 'outline'}
-            onClick={() => onManageAccounts(provider.id)}
+            variant={accountCount === 0 && !isSearchProvider ? 'default' : 'outline'}
+            onClick={() => isSearchProvider ? onManageSearchSettings?.(provider.id) : onManageAccounts(provider.id)}
             className="ml-4 shrink-0"
           >
-            {accountCount === 0 ? (
+            {isSearchProvider ? (
+              <>
+                <Settings className="h-4 w-4 mr-1" />
+                搜索配置
+              </>
+            ) : accountCount === 0 ? (
               <>
                 <Plus className="h-4 w-4 mr-1" />
                 {t('providers.addAccount')}

@@ -13,6 +13,8 @@ export interface CustomProviderData {
   icon?: string
   supportedModels?: string[]
   credentialFields?: CredentialField[]
+  capabilities?: Provider['capabilities']
+  searchConfig?: Provider['searchConfig']
 }
 
 export interface CustomProviderValidation {
@@ -183,6 +185,8 @@ export class CustomProviderManager {
       icon: data.icon?.trim(),
       supportedModels: data.supportedModels || [],
       credentialFields: data.credentialFields,
+      capabilities: data.capabilities || ['chat'],
+      searchConfig: data.searchConfig,
     }
     
     storeManager.addProvider(provider)

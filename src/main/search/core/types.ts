@@ -1,12 +1,16 @@
 export type SearchAction = 'search' | 'news' | 'image'
 export type SearchMode = 'fast' | 'any' | 'balanced'
-export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
 
-export const SEARCH_ENGINES: SearchEngineId[] = ['bing', 'baidu', 'duckduckgo', 'google']
+export const SEARCH_ENGINES: SearchEngineId[] = ['bing', 'baidu', 'duckduckgo', 'google', 'yandex', 'ecosia']
 
 export interface SearchQuery {
   text: string
   lang?: string
+  region?: string
+  timeoutMs?: number
+  cacheTtlMs?: number
+  proxyMode?: 'system' | 'none'
   date?: string
   file?: string
   site?: string
@@ -116,4 +120,3 @@ export interface SearchEngineStatus {
   error?: string
   message?: string
 }
-

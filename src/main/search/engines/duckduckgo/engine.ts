@@ -16,8 +16,8 @@ export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
       url.searchParams.set('t', 'h')
       url.searchParams.set('ia', 'web')
     }
-    if (query.lang) {
-      url.searchParams.set('kl', this.toDuckDuckGoRegion(query.lang))
+    if (query.lang || query.region) {
+      url.searchParams.set('kl', this.toDuckDuckGoRegion(query.lang, query.region))
     } else if (action === 'news') {
       url.searchParams.set('kl', 'us-en')
     }
@@ -31,8 +31,8 @@ export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
     return parts.join(' ')
   }
 
-  private toDuckDuckGoRegion(lang: string): string {
-    const lower = lang.toLowerCase()
+  private toDuckDuckGoRegion(lang?: string, region?: string): string {
+    const lower = (lang || '').toLowerCase()
     const map: Record<string, string> = {
       en: 'us-en',
       'en-us': 'us-en',
@@ -42,6 +42,11 @@ export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
       'zh-tw': 'tw-zh',
       ja: 'jp-ja',
       ko: 'kr-ko',
+    }
+    if (region) {
+      const country = region.toLowerCase()
+      const language = lower.split('-')[0] || (country === 'cn' ? 'zh' : 'en')
+      return `${country}-${language}`
     }
     return map[lower] || lower
   }

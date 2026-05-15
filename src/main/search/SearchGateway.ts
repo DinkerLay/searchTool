@@ -66,7 +66,7 @@ export class SearchGateway {
         results: run.results,
         enginesResponded: [engineId],
       })
-      this.cache.set(cacheKey, envelope)
+      this.cache.set(cacheKey, envelope, query.cacheTtlMs)
       this.recordRequestStats(true, Date.now() - startedAt, [engineId], action)
       return envelope
     } catch (error) {
@@ -126,7 +126,7 @@ export class SearchGateway {
         engineErrors: result.errors,
         clusters: result.clusters,
       })
-      this.cache.set(cacheKey, envelope)
+      this.cache.set(cacheKey, envelope, query.cacheTtlMs)
       this.recordRequestStats(true, Date.now() - startedAt, ['mega'], action)
       return envelope
     } catch (error) {

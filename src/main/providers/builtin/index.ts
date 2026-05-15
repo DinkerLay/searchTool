@@ -11,6 +11,8 @@ import searchBingConfig from './search-bing'
 import searchBaiduConfig from './search-baidu'
 import searchDuckDuckGoConfig from './search-duckduckgo'
 import searchGoogleConfig from './search-google'
+import searchYandexConfig from './search-yandex'
+import searchEcosiaConfig from './search-ecosia'
 import type { BuiltinProviderConfig } from '../../store/types'
 
 export const builtinProviders: BuiltinProviderConfig[] = [
@@ -27,6 +29,8 @@ export const builtinProviders: BuiltinProviderConfig[] = [
   searchBaiduConfig,
   searchDuckDuckGoConfig,
   searchGoogleConfig,
+  searchYandexConfig,
+  searchEcosiaConfig,
 ]
 
 export const builtinProviderMap: Record<string, BuiltinProviderConfig> = {
@@ -43,6 +47,8 @@ export const builtinProviderMap: Record<string, BuiltinProviderConfig> = {
   'search-baidu': searchBaiduConfig,
   'search-duckduckgo': searchDuckDuckGoConfig,
   'search-google': searchGoogleConfig,
+  'search-yandex': searchYandexConfig,
+  'search-ecosia': searchEcosiaConfig,
 }
 
 export function getBuiltinProvider(id: string): BuiltinProviderConfig | undefined {
@@ -67,6 +73,8 @@ export {
   searchBaiduConfig,
   searchDuckDuckGoConfig,
   searchGoogleConfig,
+  searchYandexConfig,
+  searchEcosiaConfig,
 }
 
 export default builtinProviders

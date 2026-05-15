@@ -295,8 +295,30 @@ class StoreManager {
         capabilities: p.capabilities || ['chat'],
       }
     })
+
+    const existingIds = new Set(updatedProviders.map((provider: Provider) => provider.id))
+    const now = Date.now()
+    const missingSearchProviders = BUILTIN_PROVIDERS
+      .filter(provider => provider.capabilities?.includes('search') && !existingIds.has(provider.id))
+      .map((provider): Provider => ({
+        id: provider.id,
+        name: provider.name,
+        type: provider.type,
+        authType: provider.authType,
+        apiEndpoint: provider.apiEndpoint,
+        chatPath: provider.chatPath,
+        headers: provider.headers,
+        enabled: provider.enabled,
+        createdAt: now,
+        updatedAt: now,
+        description: provider.description,
+        supportedModels: provider.supportedModels,
+        modelMappings: provider.modelMappings,
+        capabilities: provider.capabilities,
+        searchConfig: provider.searchConfig,
+      }))
     
-    this.store?.set('providers', updatedProviders)
+    this.store?.set('providers', [...updatedProviders, ...missingSearchProviders])
   }
 
   /**

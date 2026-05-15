@@ -19,6 +19,9 @@ export class GoogleSearchEngine extends BaseBrowserSearchEngine {
     if (query.lang) {
       url.searchParams.set('hl', query.lang.toLowerCase())
     }
+    if (query.region) {
+      url.searchParams.set('gl', query.region.toLowerCase())
+    }
     return url.toString()
   }
 
@@ -29,4 +32,3 @@ export class GoogleSearchEngine extends BaseBrowserSearchEngine {
     return parts.join(' ')
   }
 }
-

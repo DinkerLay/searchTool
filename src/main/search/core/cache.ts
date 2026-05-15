@@ -20,12 +20,12 @@ export class SearchResponseCache {
     return entry.envelope
   }
 
-  set(key: string, envelope: SearchEnvelope): void {
+  set(key: string, envelope: SearchEnvelope, ttlMs?: number): void {
     if (this.entries.size >= this.maxEntries) {
       const firstKey = this.entries.keys().next().value
       if (firstKey) this.entries.delete(firstKey)
     }
-    this.entries.set(key, { expiresAt: Date.now() + this.ttlMs, envelope })
+    this.entries.set(key, { expiresAt: Date.now() + (ttlMs || this.ttlMs), envelope })
   }
 
   stats(): { size: number; maxEntries: number; ttlMs: number } {
@@ -44,10 +44,13 @@ export function buildCacheKey(engine: SearchEngineId | 'mega', action: SearchAct
     site: query.site,
     limit: query.limit,
     start: query.start,
+    region: query.region,
+    timeoutMs: query.timeoutMs,
+    cacheTtlMs: query.cacheTtlMs,
+    proxyMode: query.proxyMode,
     engines: query.engines?.slice().sort(),
     mode: query.mode,
     dedupe: query.dedupe,
     merge: query.merge,
   })
 }
-

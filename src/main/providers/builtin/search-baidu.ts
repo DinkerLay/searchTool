@@ -15,12 +15,13 @@ export const searchBaiduConfig: BuiltinProviderConfig = {
     engine: 'baidu',
     supportedActions: ['search', 'news'],
     defaultLang: 'zh-CN',
+    defaultRegion: 'cn',
     timeoutMs: 30000,
     cacheTtlMs: 300000,
+    proxyMode: 'system',
     useBrowserProfile: true,
   },
   credentialFields: [],
 }
 
 export default searchBaiduConfig
-
