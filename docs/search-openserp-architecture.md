@@ -304,6 +304,27 @@ Content-Type: application/json
 }
 ```
 
+AI Search endpoint:
+
+```http
+POST /v1/search/ai
+Content-Type: application/json
+
+{
+  "text": "TypeScript decorators",
+  "action": "search",
+  "engines": ["bing", "duckduckgo"],
+  "mode": "balanced",
+  "model": "DeepSeek-V3.2",
+  "providerId": "deepseek"
+}
+```
+
+The endpoint returns `answer`, `citations`, selected AI `provider`/`account`,
+the raw traditional `search` envelope, and `source_status`. Captcha or
+verification pages are acceptable only when returned as structured source
+status/errors; they must not crash the route or renderer.
+
 Stats/debug endpoints:
 
 ```http
@@ -485,7 +506,7 @@ Required controls:
 - dedupe and merge toggles
 - limit input
 - Browser View mode selector: Hidden, Dock, Window
-- Search / AI Search tabs. AI Search reuses the same search controls, then calls `/v1/chat/completions` through the existing Chat2API proxy with a selected LLM provider/model. The selected provider is passed through `X-Provider-Id` so the existing load balancer can honor it without adding a second chat path.
+- Search / AI Search tabs. AI Search reuses the same search controls, then calls `/v1/search/ai`. The backend performs traditional search first and then calls the selected Chat2API LLM provider/model through the existing provider adapters and load balancer.
 
 Required output:
 

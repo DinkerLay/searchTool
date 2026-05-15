@@ -15,7 +15,9 @@ The search feature needs seven test entry points:
 | `npm run e2e:search:dev` | Required real app E2E for all enabled OpenSERP engines and supported actions | Yes | Yes |
 | `npm run e2e:search:dev:news` | Real app E2E for Bing/Google news search | Yes | Yes |
 | `npm run e2e:search:dev:all` | Broader real app E2E across each engine's supported actions | Yes | Yes |
+| `npm run e2e:search:ai` | Real AI Search E2E: search first, then selected/available LLM provider via `/v1/search/ai` | Yes | Yes |
 | `npm run e2e:search:page` | Real Search page E2E: input query, select provider, click search, render results | Yes | Yes |
+| `npm run e2e:search:page:ai` | Real AI Search page E2E: open AI Search tab, call `/v1/search/ai`, render answer and citations | Yes | Yes |
 | `npm run e2e:search:ui` | Search page route/source smoke check | No | No |
 
 The default real app E2E port is the Chat2API proxy port:
@@ -132,8 +134,7 @@ GET /v1/search/yandex/search?text=<random>&limit=3
 GET /v1/search/ecosia/search?text=<random>&limit=3
 GET /v1/search/mega/search?text=<random>&engines=bing,baidu,duckduckgo,google,yandex,ecosia&mode=balanced&dedupe=true&merge=true&limit=3
 GET /v1/search/mega/news?text=<random>&engines=bing,baidu,google&mode=balanced&dedupe=true&merge=true&limit=3
-POST /v1/chat/completions
-X-Provider-Id: <selected-chat-provider-id>
+POST /v1/search/ai
 GET /v1/search/browser-view/status
 GET /v1/search/stats
 GET /v1/search/logs/recent?limit=20

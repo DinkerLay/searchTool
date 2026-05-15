@@ -7,6 +7,7 @@ const rendererUrl = process.env.SEARCH_PAGE_E2E_RENDERER_URL || 'http://127.0.0.
 const query = process.env.SEARCH_PAGE_E2E_QUERY || 'Electron BrowserWindow documentation'
 const engine = process.env.SEARCH_PAGE_E2E_ENGINE || 'bing'
 const action = process.env.SEARCH_PAGE_E2E_ACTION || 'search'
+const mode = process.env.SEARCH_PAGE_E2E_MODE || 'search'
 
 async function main() {
   await app.whenReady()
@@ -30,6 +31,7 @@ async function main() {
       const query = ${JSON.stringify(query)};
       const engine = ${JSON.stringify(engine)};
       const action = ${JSON.stringify(action)};
+      const mode = ${JSON.stringify(mode)};
       const actionLabel = action === 'news' ? 'News' : action === 'image' ? 'Image' : 'Web';
 
       const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -58,10 +60,27 @@ async function main() {
         await sleep(300);
         return node;
       };
+      const clickLastByText = async (selector, text) => {
+        const node = await waitFor(() => {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(item => textOf(item) === text);
+          return nodes[nodes.length - 1];
+        }, 'Missing clickable text: ' + text);
+        node.click();
+        await sleep(300);
+        return node;
+      };
 
       await waitFor(() => document.querySelector('input[placeholder="Search query"]'), 'Search query input not visible');
       const input = document.querySelector('input[placeholder="Search query"]');
       setValue(input, query);
+
+      if (mode === 'ai') {
+        await clickByText('button', 'AI Search');
+        await waitFor(() => {
+          const text = Array.from(document.querySelectorAll('label, select, option')).map(textOf).join('\\n');
+          return text.includes('LLM provider') && text.includes('Model') && Array.from(document.querySelectorAll('select')).some(select => select.options.length > 0);
+        }, 'AI Search controls not ready');
+      }
 
       const providerSelect = Array.from(document.querySelectorAll('select')).find(select =>
         Array.from(select.options).some(option => option.value === 'single')
@@ -71,20 +90,33 @@ async function main() {
 
       await clickByText('button', actionLabel);
       await clickByText('button', engine, false);
-      await clickByText('button', 'Search');
+      if (mode === 'ai') {
+        await clickLastByText('button', 'AI Search');
+      } else {
+        await clickByText('button', 'Search');
+      }
+
+      if (mode === 'ai') {
+        await waitFor(() => {
+          const error = document.querySelector('.text-destructive')?.textContent;
+          if (error) throw new Error('Page AI Search failed: ' + error);
+          const text = Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n');
+          return text.includes('AI Answer') && text.includes('Citations');
+        }, 'No AI Search answer rendered', 180000);
+      }
 
       await waitFor(() => {
         const error = document.querySelector('.text-destructive')?.textContent;
         if (error) throw new Error('Page search failed: ' + error);
         return document.querySelectorAll('a[target="_blank"]').length > 0;
-      }, 'No page search results rendered');
+      }, 'No page search results rendered', mode === 'ai' ? 180000 : 90000);
 
       await waitFor(() => {
         const text = Array.from(document.querySelectorAll('aside *')).map(textOf).join('\\n');
         return text.includes('Status: done') && text.toLowerCase().includes('engine: ' + engine);
       }, 'Browser View did not reach done state for selected provider');
 
-      const cards = Array.from(document.querySelectorAll('a[target="_blank"]'));
+      const cards = Array.from(document.querySelectorAll('a[target="_blank"]')).filter(anchor => anchor.querySelector('h2'));
       const top = cards[0];
       const badges = Array.from(document.querySelectorAll('span')).map(textOf);
       if (!badges.some(value => value.toLowerCase() === engine)) {
@@ -104,7 +136,9 @@ async function main() {
         query,
         engine,
         action,
+        mode,
         resultCount: cards.length,
+        hasAiAnswer: Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n').includes('AI Answer'),
         top: {
           title: top.querySelector('h2')?.textContent || '',
           url: top.href,
@@ -118,7 +152,11 @@ async function main() {
   assert.equal(summary.query, query)
   assert.equal(summary.engine, engine)
   assert.equal(summary.action, action)
+  assert.equal(summary.mode, mode)
   assert.ok(summary.resultCount > 0, 'Page rendered no results')
+  if (mode === 'ai') {
+    assert.equal(summary.hasAiAnswer, true, 'Page AI Search did not render an answer')
+  }
   assert.ok(summary.top.title, 'Page top result missing title')
   assert.ok(summary.top.url, 'Page top result missing URL')
 

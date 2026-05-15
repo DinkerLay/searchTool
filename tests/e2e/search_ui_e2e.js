@@ -23,7 +23,7 @@ function main() {
   assert.match(zh, /"search": "搜索"/, 'Chinese nav translation is missing')
   assert.match(page, /Browser View/, 'Browser View panel is missing')
   assert.match(page, /AI Search/, 'AI Search tab is missing')
-  assert.match(page, /\/v1\/chat\/completions/, 'AI Search chat completion call is missing')
+  assert.match(page, /\/v1\/search\/ai/, 'AI Search backend API call is missing')
   assert.match(page, /Provider/, 'Provider selection UI is missing')
   assert.match(page, /Selected provider/, 'Single provider option is missing')
   assert.match(page, /\/v1\/search\/mega/, 'Mega search API call is missing')

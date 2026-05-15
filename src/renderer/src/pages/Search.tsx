@@ -55,6 +55,27 @@ type BrowserViewStatus = {
   updatedAt: number
 }
 
+type AiSearchResponse = {
+  answer: string | null
+  citations: Array<{
+    index: number
+    title: string
+    url: string
+    snippet: string
+    engine: Engine
+    domain: string
+    source?: string
+    published_at?: string
+  }>
+  provider?: { id: string; name: string } | null
+  account?: { id: string; name: string } | null
+  model?: string
+  search?: SearchEnvelope | null
+  source_status?: { ok: boolean; reason?: string; message?: string; status?: number }
+  message?: string
+  error?: string
+}
+
 const ENGINES: Engine[] = ['bing', 'baidu', 'duckduckgo', 'google', 'yandex', 'ecosia']
 const QUERY_POOL = [
   'TypeScript decorators',
@@ -72,12 +93,6 @@ function pickRandomQuery(): string {
   return QUERY_POOL[Math.floor(Math.random() * QUERY_POOL.length)]
 }
 
-function getResultContext(envelope: SearchEnvelope | null): string {
-  return (envelope?.results || []).slice(0, 8).map((item, index) => (
-    `[${index + 1}] ${item.title}\nURL: ${item.url}\nSource: ${item.engine} / ${item.domain}\nSnippet: ${item.snippet}`
-  )).join('\n\n')
-}
-
 export function Search() {
   const [tab, setTab] = useState<PageTab>('search')
   const [query, setQuery] = useState(pickRandomQuery)
@@ -92,10 +107,11 @@ export function Search() {
   const [aiLoading, setAiLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SearchEnvelope | null>(null)
-  const [aiAnswer, setAiAnswer] = useState('')
+  const [aiResult, setAiResult] = useState<AiSearchResponse | null>(null)
   const [browserView, setBrowserView] = useState<BrowserViewStatus | null>(null)
   const [proxyBase, setProxyBase] = useState('http://127.0.0.1:8080')
   const [chatProviders, setChatProviders] = useState<Provider[]>([])
+  const [availableModels, setAvailableModels] = useState<string[]>([])
   const [selectedProviderId, setSelectedProviderId] = useState('')
   const [selectedModel, setSelectedModel] = useState('')
 
@@ -109,12 +125,28 @@ export function Search() {
       const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
       setChatProviders(enabledChatProviders)
       const first = enabledChatProviders[0]
+      const models = enabledChatProviders.flatMap(provider => provider.supportedModels || [])
+      setAvailableModels(models)
       if (first) {
         setSelectedProviderId(first.id)
         setSelectedModel(first.supportedModels?.[0] || '')
       }
     }).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (chatProviders.length > 0) return
+    fetch(`${proxyBase}/v1/models`)
+      .then(res => res.json())
+      .then(data => {
+        const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
+        setAvailableModels(models)
+        if (!selectedModel && models[0]) {
+          setSelectedModel(models[0])
+        }
+      })
+      .catch(() => {})
+  }, [chatProviders.length, proxyBase, selectedModel])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -163,37 +195,37 @@ export function Search() {
 
   const runAiSearch = async () => {
     setAiLoading(true)
-    setAiAnswer('')
+    setAiResult(null)
     setError(null)
     try {
-      const searchData = await runSearch()
-      const context = getResultContext(searchData)
-      if (!context) {
-        setError('Search returned no usable context for AI Search.')
-        return
-      }
-      const response = await fetch(`${proxyBase}/v1/chat/completions`, {
+      const response = await fetch(`${proxyBase}/v1/search/ai`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Provider-Id': selectedProviderId,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          text: query,
+          action,
+          engines: mega ? engines : undefined,
+          engine: mega ? undefined : engines[0],
+          mode,
+          limit,
+          dedupe,
+          merge,
           model: selectedModel,
-          stream: false,
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: '你是一个搜索结果总结助手。只基于提供的搜索结果回答，保留引用编号。' },
-            { role: 'user', content: `问题：${query}\n\n搜索结果：\n${context}\n\n请给出简洁答案，并列出引用。` },
-          ],
+          providerId: selectedProviderId,
         }),
       })
       const data = await response.json()
+      setAiResult(data)
+      if (data?.search) {
+        setResult(data.search)
+      }
       if (!response.ok) {
         setError(data?.error?.message || data?.message || 'AI Search failed')
         return
       }
-      setAiAnswer(data?.choices?.[0]?.message?.content || JSON.stringify(data))
+      if (!data.answer && data.message) {
+        setError(data.message)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -213,6 +245,7 @@ export function Search() {
   }
 
   const selectedProvider = chatProviders.find(provider => provider.id === selectedProviderId)
+  const modelOptions = selectedProvider?.supportedModels?.length ? selectedProvider.supportedModels : availableModels
 
   return (
     <div className="space-y-6">
@@ -323,13 +356,14 @@ export function Search() {
                 }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3"
               >
+                {chatProviders.length === 0 && <option value="">Auto provider</option>}
                 {chatProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
               </select>
             </label>
             <label className="space-y-2 text-sm">
               <span className="text-muted-foreground">Model</span>
               <select value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3">
-                {(selectedProvider?.supportedModels || []).map(model => <option key={model} value={model}>{model}</option>)}
+                {modelOptions.map(model => <option key={model} value={model}>{model}</option>)}
               </select>
             </label>
           </div>
@@ -358,10 +392,46 @@ export function Search() {
         </div>
       )}
 
-      {tab === 'ai' && aiAnswer && (
-        <div className="rounded-lg border border-border bg-card p-4">
-          <h2 className="mb-3 flex items-center gap-2 text-base font-medium"><Sparkles className="h-4 w-4" />AI Answer</h2>
-          <div className="whitespace-pre-wrap text-sm leading-6 text-foreground">{aiAnswer}</div>
+      {tab === 'ai' && aiResult && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="rounded-lg border border-border bg-card p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-medium text-foreground">AI Answer</h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-1 text-primary">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  AI Search
+                </span>
+                {aiResult.provider && <span>{aiResult.provider.name}</span>}
+                {aiResult.model && <span>{aiResult.model}</span>}
+              </div>
+            </div>
+            <div className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+              {aiResult.answer || aiResult.message || '没有生成回答。'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <h2 className="text-sm font-medium">Citations</h2>
+            <div className="mt-3 space-y-3">
+              {(aiResult.citations || []).map(item => (
+                <a key={`${item.index}-${item.url}`} href={item.url} target="_blank" rel="noreferrer" className="block rounded-md bg-muted p-3 text-xs hover:bg-muted/80">
+                  <div className="mb-1 flex items-center gap-2 text-muted-foreground">
+                    <span>[{item.index}]</span>
+                    <span className="uppercase">{item.engine}</span>
+                    <span>{item.domain}</span>
+                  </div>
+                  <div className="font-medium text-foreground">{item.title}</div>
+                  <p className="mt-1 line-clamp-3 text-muted-foreground">{item.snippet}</p>
+                </a>
+              ))}
+            </div>
+            {aiResult.source_status && (
+              <div className={`mt-4 rounded-md border p-3 text-xs ${aiResult.source_status.ok ? 'border-green-500/30 text-green-600' : 'border-amber-500/30 text-amber-600'}`}>
+                Source: {aiResult.source_status.ok ? 'ok' : aiResult.source_status.reason || 'failed'}
+                {aiResult.source_status.message && <div className="mt-1 break-words">{aiResult.source_status.message}</div>}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

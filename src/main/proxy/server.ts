@@ -41,7 +41,7 @@ export class ProxyServer {
     this.app.use(async (ctx, next) => {
       ctx.set('Access-Control-Allow-Origin', '*')
       ctx.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-      ctx.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With')
+      ctx.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Provider-Id, X-Account-Id, X-API-Key')
       ctx.set('Access-Control-Max-Age', '86400')
 
       if (ctx.method === 'OPTIONS') {
@@ -167,6 +167,7 @@ export class ProxyServer {
         description: 'OpenAI API compatible proxy service',
         endpoints: [
           'POST /v1/chat/completions',
+          'POST /v1/search/ai',
           'GET /v1/models',
           'GET /v1/models/:model',
           'POST /v1/completions',

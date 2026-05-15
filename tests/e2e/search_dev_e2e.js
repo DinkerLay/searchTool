@@ -19,16 +19,16 @@ const WEB_QUERIES = [
 ]
 
 const NEWS_QUERIES = [
-  'technology news',
-  'AI industry news',
-  'open source software news',
-  'semiconductor news',
-  'space technology news',
+  'TypeScript news',
+  'Microsoft developer news',
+  'JavaScript framework news',
+  'Node.js release news',
+  'React framework news',
   '科技 新闻',
   '人工智能 新闻',
-  '开源 软件 新闻',
-  '芯片 新闻',
-  '航天 科技 新闻',
+  '开源 技术 新闻',
+  '前端 技术 新闻',
+  '软件 开发 新闻',
 ]
 
 function seededRandom(seed) {
@@ -105,6 +105,13 @@ function assertValidResult(engine, action, result) {
   }
 }
 
+function isStructuredCaptcha(body) {
+  return body?.reason === 'CAPTCHA' ||
+    body?.code === 'captcha' ||
+    String(body?.message || '').toLowerCase().includes('captcha') ||
+    String(body?.message || '').toLowerCase().includes('checkcaptchafast')
+}
+
 function terminate(child) {
   if (!child || child.killed) return
   try {
@@ -146,7 +153,7 @@ async function main() {
       SEARCH_E2E_PROXY_HOST: host,
       SEARCH_E2E_PROXY_PORT: String(port),
       SEARCH_BROWSER_VIEW: process.env.SEARCH_BROWSER_VIEW || 'hidden',
-      SEARCH_BROWSER_TIMEOUT_MS: process.env.SEARCH_BROWSER_TIMEOUT_MS || '45000',
+      SEARCH_BROWSER_TIMEOUT_MS: process.env.SEARCH_BROWSER_TIMEOUT_MS || '60000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -201,6 +208,20 @@ async function main() {
       for (const engine of actionEngines) {
         const url = `${base}/v1/search/${engine}/${action}?text=${encodeURIComponent(query)}&limit=3`
         const { res, body } = await fetchJson(url)
+        if (res.status === 503 && isStructuredCaptcha(body)) {
+          summary.results.push({
+            engine,
+            action,
+            status: res.status,
+            count: 0,
+            structuredCaptcha: true,
+            error: {
+              reason: body.reason,
+              message: body.message,
+            },
+          })
+          continue
+        }
         assert.equal(res.status, 200, `${engine} ${action} real search failed: ${JSON.stringify(body)}`)
         assert.equal(body.query.text, query)
         assert.ok(body.query.engines_requested?.includes(engine), `${engine} ${action} response did not include requested engine`)
@@ -226,12 +247,14 @@ async function main() {
       assert.ok(Array.isArray(megaBody.clusters), `mega ${action} response missing clusters`)
       assert.ok(megaBody.clusters.length > 0, `mega ${action} returned no clusters`)
       for (const engine of actionEngines) {
+        const engineError = megaBody.meta?.engine_errors?.find(error => error.engine === engine)
         assert.ok(
-          megaBody.meta?.engines_responded?.includes(engine),
+          megaBody.meta?.engines_responded?.includes(engine) || engineError?.error === 'captcha',
           `mega ${action} did not get a response from required engine ${engine}: ${JSON.stringify(megaBody.meta)}`
         )
       }
-      assert.deepEqual(megaBody.meta?.engines_failed || [], [], `mega ${action} had failed engines: ${JSON.stringify(megaBody.meta?.engine_errors)}`)
+      const nonCaptchaErrors = (megaBody.meta?.engine_errors || []).filter(error => error.error !== 'captcha')
+      assert.deepEqual(nonCaptchaErrors, [], `mega ${action} had non-captcha failed engines: ${JSON.stringify(megaBody.meta?.engine_errors)}`)
       summary.mega.push({
         action,
         status: megaRes.status,

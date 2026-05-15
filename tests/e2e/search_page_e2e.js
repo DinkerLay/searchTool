@@ -51,7 +51,7 @@ async function main() {
       SEARCH_E2E_PROXY_HOST: host,
       SEARCH_E2E_PROXY_PORT: String(port),
       SEARCH_BROWSER_VIEW: process.env.SEARCH_BROWSER_VIEW || 'hidden',
-      SEARCH_BROWSER_TIMEOUT_MS: process.env.SEARCH_BROWSER_TIMEOUT_MS || '45000',
+      SEARCH_BROWSER_TIMEOUT_MS: process.env.SEARCH_BROWSER_TIMEOUT_MS || '60000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -71,6 +71,7 @@ async function main() {
         SEARCH_PAGE_E2E_QUERY: process.env.SEARCH_PAGE_E2E_QUERY || 'Electron BrowserWindow documentation',
         SEARCH_PAGE_E2E_ENGINE: process.env.SEARCH_PAGE_E2E_ENGINE || 'bing',
         SEARCH_PAGE_E2E_ACTION: process.env.SEARCH_PAGE_E2E_ACTION || 'search',
+        SEARCH_PAGE_E2E_MODE: process.env.SEARCH_PAGE_E2E_MODE || 'search',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })

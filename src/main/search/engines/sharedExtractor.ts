@@ -37,6 +37,13 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           return true;
         }
       };
+      const isInvalidBaiduResult = (title, node) => {
+        if (engine !== 'baidu') return false;
+        const text = clean(node.innerText || node.textContent || '');
+        if (!/[A-Za-z0-9\\u4e00-\\u9fff]/.test(title)) return true;
+        if (action === 'news' && title.length < 6 && text.length < 30) return true;
+        return false;
+      };
 
       const configs = {
         bing: {
@@ -46,8 +53,8 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           source: '.source, cite, .b_attribution, .news-source'
         },
         baidu: {
-          item: action === 'news' ? '.result, .c-container, [tpl]' : '.result, .c-container',
-          title: 'h3 a, .t a, a[data-module="title"], a',
+          item: action === 'news' ? '#content_left div.result.c-container, #content_left div.result-op.c-container, div.c-container.new-pmd' : '#content_left div.result.c-container, #content_left div.result-op.c-container, div.c-container.new-pmd',
+          title: 'h3 a, .t a, a[data-module="title"]',
           snippet: '.c-abstract, [data-module="abstract"], .summary-text_560AW, .content-right_8Zs40, .c-span-last, p',
           source: '.c-showurl, .cosc-source-text, .source, cite'
         },
@@ -96,6 +103,7 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
         const href = absolutize(linkNode ? linkNode.getAttribute('href') : '');
         if (!title || !/^https?:\\/\\//i.test(href) || seen.has(href)) continue;
         if (isInvalidDuckDuckGoResult(title, href, node)) continue;
+        if (isInvalidBaiduResult(title, node)) continue;
         seen.add(href);
         const snippetNode = node.querySelector(config.snippet);
         const sourceNode = node.querySelector(config.source);
