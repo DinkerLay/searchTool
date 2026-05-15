@@ -23,7 +23,9 @@ export abstract class BaseBrowserSearchEngine implements SearchEngine {
       case 'baidu':
         return '.result, .c-container'
       case 'duckduckgo':
-        return '[data-testid="result"], .result, article'
+        return action === 'news'
+          ? 'section[data-testid="no-results-message"] ol > li, article[data-testid="result"], div[data-testid="result"]'
+          : '.result, [data-testid="result"]'
       case 'google':
         return action === 'news' ? 'div.SoaBEf, g-card, div.MjjYud, div.Gx5Zad' : 'div.g, div.MjjYud, div.Gx5Zad'
     }

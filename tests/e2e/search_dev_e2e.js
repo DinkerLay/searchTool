@@ -81,6 +81,30 @@ function getRequestTotal(stats) {
   return Number(stats?.requests?.total || 0)
 }
 
+function assertValidResult(engine, action, result) {
+  assert.ok(result.title, `${engine} ${action} returned a result without title`)
+  assert.ok(result.url, `${engine} ${action} returned a result without url`)
+  assert.ok(result.snippet !== undefined, `${engine} ${action} returned a result without snippet`)
+  assert.equal(result.engine, engine, `${engine} ${action} returned a result with wrong engine`)
+  assert.ok(Number.isFinite(result.rank), `${engine} ${action} returned a result without rank`)
+  assert.ok(result.type, `${engine} ${action} returned a result without type`)
+
+  if (engine === 'duckduckgo') {
+    const parsed = new URL(result.url)
+    const host = parsed.hostname.toLowerCase()
+    const title = String(result.title).toLowerCase()
+    const text = `${result.title} ${result.snippet}`.toLowerCase()
+    assert.ok(host !== 'duckduckgo.com' && !host.endsWith('.duckduckgo.com'), `${engine} ${action} returned DuckDuckGo internal URL: ${result.url}`)
+    assert.ok(!title.includes('仅包含此网站的结果'), `${engine} ${action} returned site-only prompt card`)
+    assert.ok(!title.includes('only include results for this site'), `${engine} ${action} returned site-only prompt card`)
+    assert.ok(!text.includes('举报广告') && !text.includes('report ad'), `${engine} ${action} returned an ad/report card`)
+    if (action === 'news') {
+      assert.ok(title.length > 8, `${engine} ${action} returned a non-article title: ${result.title}`)
+      assert.ok(!['美国', '不限地区', '不限时间', '适中'].includes(result.title), `${engine} ${action} returned a filter label as title: ${result.title}`)
+    }
+  }
+}
+
 function terminate(child) {
   if (!child || child.killed) return
   try {
@@ -106,7 +130,9 @@ async function main() {
   const timeoutMs = Number(process.env.SEARCH_DEV_E2E_TIMEOUT_MS || 180000)
   const queries = Object.fromEntries(actions.map(action => [
     action,
-    pick(action === 'news' ? NEWS_QUERIES : WEB_QUERIES, seed, `dev:${action}`),
+    action === 'news'
+      ? process.env.SEARCH_E2E_NEWS_QUERY || pick(NEWS_QUERIES, seed, `dev:${action}`)
+      : process.env.SEARCH_E2E_WEB_QUERY || pick(WEB_QUERIES, seed, `dev:${action}`),
   ]))
 
   console.log(JSON.stringify({ seed, actions, queries, engines, base }, null, 2))
@@ -180,12 +206,7 @@ async function main() {
         assert.ok(Array.isArray(body.results), `${engine} ${action} did not return a results array`)
         assert.ok(body.results.length > 0, `${engine} ${action} returned no real results for query "${query}"`)
         for (const result of body.results) {
-          assert.ok(result.title, `${engine} ${action} returned a result without title`)
-          assert.ok(result.url, `${engine} ${action} returned a result without url`)
-          assert.ok(result.snippet !== undefined, `${engine} ${action} returned a result without snippet`)
-          assert.equal(result.engine, engine, `${engine} ${action} returned a result with wrong engine`)
-          assert.ok(Number.isFinite(result.rank), `${engine} ${action} returned a result without rank`)
-          assert.ok(result.type, `${engine} ${action} returned a result without type`)
+          assertValidResult(engine, action, result)
         }
         summary.results.push({
           engine,

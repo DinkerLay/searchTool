@@ -21,6 +21,22 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           return href || '';
         }
       };
+      const isInvalidDuckDuckGoResult = (title, href, node) => {
+        if (engine !== 'duckduckgo') return false;
+        try {
+          const url = new URL(href);
+          const text = clean(node.innerText || node.textContent || '').toLowerCase();
+          const titleLower = title.toLowerCase();
+          const isDuckDuckGoInternal = url.hostname === 'duckduckgo.com' || url.hostname.endsWith('.duckduckgo.com');
+          if (isDuckDuckGoInternal) return true;
+          if (titleLower.includes('仅包含此网站的结果')) return true;
+          if (titleLower.includes('only include results for this site')) return true;
+          if (text.includes('举报广告') || text.includes('report ad')) return true;
+          return false;
+        } catch {
+          return true;
+        }
+      };
 
       const configs = {
         bing: {
@@ -36,10 +52,18 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           source: '.c-showurl, .cosc-source-text, .source, cite'
         },
         duckduckgo: {
-          item: action === 'news' ? '[data-testid="result"], article, .result' : '[data-testid="result"], .result, article',
-          title: 'h2 a, a[data-testid="result-title-a"], a.result__a, a',
-          snippet: '[data-result="snippet"], .result__snippet, [data-testid="result-snippet"], span',
-          source: '[data-testid="result-extras-url-link"], .result__url, cite'
+          item: action === 'news'
+            ? 'section[data-testid="no-results-message"] ol > li, article[data-testid="result"], div[data-testid="result"]'
+            : 'article[data-testid="result"], li[data-layout="organic"], div[data-testid="result"], div.result',
+          title: action === 'news'
+            ? 'h2, h3, a[data-testid="result-title-a"]'
+            : 'a.result__a, a[data-testid="result-title-a"], h2 a, h3 a, h2, .result__title',
+          snippet: action === 'news'
+            ? 'h2 + div span:last-child, [data-result="snippet"], [data-testid="result-snippet"]'
+            : '.result__snippet, .result__body, [data-result="snippet"], [data-testid="result-snippet"]',
+          source: action === 'news'
+            ? 'img + span, [data-testid="result-source"], [data-testid="result-extras-url-link"], cite'
+            : '.result__url, [data-testid="result-extras-url-link"], cite'
         },
         google: {
           item: action === 'news' ? 'div.SoaBEf, g-card, div.Gx5Zad, div.MjjYud' : 'div.g, div.MjjYud, div.Gx5Zad',
@@ -55,10 +79,11 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
       for (const node of nodes) {
         const titleNode = node.querySelector(config.title);
         let linkNode = titleNode && titleNode.closest ? titleNode.closest('a') : null;
-        if (!linkNode) linkNode = node.querySelector('a[href]');
+        if (!linkNode || !linkNode.getAttribute('href')) linkNode = node.querySelector('a[href]');
         const title = clean(titleNode ? titleNode.innerText || titleNode.textContent : '');
         const href = absolutize(linkNode ? linkNode.getAttribute('href') : '');
         if (!title || !/^https?:\\/\\//i.test(href) || seen.has(href)) continue;
+        if (isInvalidDuckDuckGoResult(title, href, node)) continue;
         seen.add(href);
         const snippetNode = node.querySelector(config.snippet);
         const sourceNode = node.querySelector(config.source);
@@ -76,4 +101,3 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
     })()
   `
 }
-

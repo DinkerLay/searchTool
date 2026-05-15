@@ -4,17 +4,22 @@ import { SearchAction, SearchEngineId, SearchQuery } from '../../core/types'
 export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
   id: SearchEngineId = 'duckduckgo'
   name = 'DuckDuckGo'
-  supportedActions: SearchAction[] = ['search']
+  supportedActions: SearchAction[] = ['search', 'news']
 
   buildUrl(action: SearchAction, query: SearchQuery): string {
-    const url = new URL('https://duckduckgo.com/')
+    const url = new URL(action === 'news' ? 'https://duckduckgo.com/' : 'https://html.duckduckgo.com/html/')
     url.searchParams.set('q', this.buildQuery(query))
     if (action === 'news') {
       url.searchParams.set('iar', 'news')
       url.searchParams.set('ia', 'news')
+    } else {
+      url.searchParams.set('t', 'h')
+      url.searchParams.set('ia', 'web')
     }
     if (query.lang) {
-      url.searchParams.set('kl', query.lang.toLowerCase())
+      url.searchParams.set('kl', this.toDuckDuckGoRegion(query.lang))
+    } else if (action === 'news') {
+      url.searchParams.set('kl', 'us-en')
     }
     return url.toString()
   }
@@ -24,5 +29,20 @@ export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
     if (query.site) parts.push(`site:${query.site}`)
     if (query.file) parts.push(`filetype:${query.file}`)
     return parts.join(' ')
+  }
+
+  private toDuckDuckGoRegion(lang: string): string {
+    const lower = lang.toLowerCase()
+    const map: Record<string, string> = {
+      en: 'us-en',
+      'en-us': 'us-en',
+      'en-gb': 'uk-en',
+      zh: 'cn-zh',
+      'zh-cn': 'cn-zh',
+      'zh-tw': 'tw-zh',
+      ja: 'jp-ja',
+      ko: 'kr-ko',
+    }
+    return map[lower] || lower
   }
 }
