@@ -12,6 +12,7 @@
     "providers": "Providers",
     "proxy": "Proxy Settings",
     "models": "Models",
+    "search": "Search",
     "apiKeys": "API Keys",
     "logs": "Logs",
     "session": "Session",

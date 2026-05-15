@@ -285,10 +285,15 @@ class StoreManager {
             modelMappings: hasUserOverrides ? p.modelMappings : builtinConfig.modelMappings,
             headers: builtinConfig.headers,
             description: builtinConfig.description,
+            capabilities: builtinConfig.capabilities,
+            searchConfig: builtinConfig.searchConfig,
           }
         }
       }
-      return p
+      return {
+        ...p,
+        capabilities: p.capabilities || ['chat'],
+      }
     })
     
     this.store?.set('providers', updatedProviders)
@@ -320,6 +325,8 @@ class StoreManager {
           description: builtinConfig.description,
           supportedModels: builtinConfig.supportedModels,
           modelMappings: builtinConfig.modelMappings,
+          capabilities: builtinConfig.capabilities || ['chat'],
+          searchConfig: builtinConfig.searchConfig,
         }
         providers.push(newProvider)
         this.store!.set('providers', providers)

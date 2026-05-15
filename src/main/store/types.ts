@@ -17,6 +17,10 @@ export type AccountStatus = 'active' | 'inactive' | 'expired' | 'error'
  */
 export type ProviderType = 'builtin' | 'custom'
 
+export type ProviderCapability = 'chat' | 'search'
+export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+export type SearchAction = 'search' | 'news' | 'image'
+
 /**
  * Authentication Type Enum
  * - oauth: OAuth authentication
@@ -154,6 +158,18 @@ export interface Provider {
   status?: ProviderStatus
   /** Last status check time */
   lastStatusCheck?: number
+  /** Provider capability list. Existing providers default to chat. */
+  capabilities?: ProviderCapability[]
+  /** Search provider configuration */
+  searchConfig?: {
+    engine?: SearchEngineId
+    supportedActions?: SearchAction[]
+    defaultLang?: string
+    timeoutMs?: number
+    cacheTtlMs?: number
+    useBrowserProfile?: boolean
+    viewModeEnabled?: boolean
+  }
 }
 
 /**

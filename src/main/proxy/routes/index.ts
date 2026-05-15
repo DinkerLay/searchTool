@@ -6,15 +6,18 @@
 import chatRouter from './chat'
 import modelsRouter from './models'
 import completionsRouter from './completions'
+import searchRouter from './search'
 
 export {
   chatRouter,
   modelsRouter,
   completionsRouter,
+  searchRouter,
 }
 
 export default [
   chatRouter,
   modelsRouter,
   completionsRouter,
+  searchRouter,
 ]

@@ -7,6 +7,10 @@ import perplexityConfig from './perplexity'
 import qwenConfig from './qwen'
 import qwenAiConfig from './qwen-ai'
 import zaiConfig from './zai'
+import searchBingConfig from './search-bing'
+import searchBaiduConfig from './search-baidu'
+import searchDuckDuckGoConfig from './search-duckduckgo'
+import searchGoogleConfig from './search-google'
 import type { BuiltinProviderConfig } from '../../store/types'
 
 export const builtinProviders: BuiltinProviderConfig[] = [
@@ -19,6 +23,10 @@ export const builtinProviders: BuiltinProviderConfig[] = [
   qwenConfig,
   qwenAiConfig,
   zaiConfig,
+  searchBingConfig,
+  searchBaiduConfig,
+  searchDuckDuckGoConfig,
+  searchGoogleConfig,
 ]
 
 export const builtinProviderMap: Record<string, BuiltinProviderConfig> = {
@@ -31,6 +39,10 @@ export const builtinProviderMap: Record<string, BuiltinProviderConfig> = {
   qwen: qwenConfig,
   'qwen-ai': qwenAiConfig,
   zai: zaiConfig,
+  'search-bing': searchBingConfig,
+  'search-baidu': searchBaiduConfig,
+  'search-duckduckgo': searchDuckDuckGoConfig,
+  'search-google': searchGoogleConfig,
 }
 
 export function getBuiltinProvider(id: string): BuiltinProviderConfig | undefined {
@@ -51,6 +63,10 @@ export {
   qwenConfig,
   qwenAiConfig,
   zaiConfig,
+  searchBingConfig,
+  searchBaiduConfig,
+  searchDuckDuckGoConfig,
+  searchGoogleConfig,
 }
 
 export default builtinProviders

@@ -72,10 +72,13 @@ export async function registerIpcHandlers(mainWindow: BrowserWindow | null): Pro
 
   // Check if auto-start proxy is needed
   const config = storeManager.getConfig()
-  if (config.autoStartProxy) {
+  const shouldAutoStartProxy = config.autoStartProxy || process.env.SEARCH_E2E_AUTOSTART_PROXY === '1'
+  if (shouldAutoStartProxy) {
     console.log('[App] Auto-starting proxy service...')
-    const proxyPort = config.proxyPort
-    const proxyHost = config.proxyHost || '127.0.0.1'
+    const proxyPort = process.env.SEARCH_E2E_PROXY_PORT
+      ? Number(process.env.SEARCH_E2E_PROXY_PORT)
+      : config.proxyPort
+    const proxyHost = process.env.SEARCH_E2E_PROXY_HOST || config.proxyHost || '127.0.0.1'
     try {
       proxyServer = new ProxyServer()
       const success = await proxyServer.start(proxyPort, proxyHost)

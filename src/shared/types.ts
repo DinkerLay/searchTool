@@ -3,6 +3,9 @@ export type AccountStatus = 'active' | 'inactive' | 'expired' | 'error'
 export type ProviderStatus = 'online' | 'offline' | 'unknown'
 
 export type ProviderType = 'builtin' | 'custom'
+export type ProviderCapability = 'chat' | 'search'
+export type SearchEngineId = 'bing' | 'baidu' | 'duckduckgo' | 'google'
+export type SearchAction = 'search' | 'news' | 'image'
 
 // Provider vendor type (for OAuth adapters)
 export type ProviderVendor = 'deepseek' | 'glm' | 'kimi' | 'mimo' | 'minimax' | 'qwen' | 'qwen-ai' | 'zai' | 'perplexity' | 'custom'
@@ -68,6 +71,16 @@ export interface Provider {
   modelMappings?: Record<string, string>
   status?: ProviderStatus
   lastStatusCheck?: number
+  capabilities?: ProviderCapability[]
+  searchConfig?: {
+    engine?: SearchEngineId
+    supportedActions?: SearchAction[]
+    defaultLang?: string
+    timeoutMs?: number
+    cacheTtlMs?: number
+    useBrowserProfile?: boolean
+    viewModeEnabled?: boolean
+  }
 }
 
 export interface ModelMapping {
@@ -252,6 +265,8 @@ export interface CreateProviderRequest {
   icon?: string
   supportedModels?: string[]
   modelMappings?: Record<string, string>
+  capabilities?: ProviderCapability[]
+  searchConfig?: Provider['searchConfig']
 }
 
 export interface UpdateProviderRequest {
@@ -264,6 +279,8 @@ export interface UpdateProviderRequest {
   icon?: string
   supportedModels?: string[]
   modelMappings?: Record<string, string>
+  capabilities?: ProviderCapability[]
+  searchConfig?: Provider['searchConfig']
 }
 
 export interface ProviderStatusRequest {

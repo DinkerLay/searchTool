@@ -75,6 +75,8 @@ export class ProviderManager {
     }>
     type?: ProviderType
     id?: string
+    capabilities?: Provider['capabilities']
+    searchConfig?: Provider['searchConfig']
   }): Provider {
     const existing = storeManager.getProviders()
     
@@ -116,6 +118,8 @@ export class ProviderManager {
       icon: data.icon,
       supportedModels: data.supportedModels,
       credentialFields: data.credentialFields,
+      capabilities: data.capabilities || ['chat'],
+      searchConfig: data.searchConfig,
     }
     
     storeManager.addProvider(provider)

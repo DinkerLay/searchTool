@@ -561,6 +561,11 @@ tests/artifacts/search/<run-id>/manifest.json
 
 ## Harness Plan
 
+Concrete E2E pass/fail rules are defined in
+[`docs/search-e2e-acceptance.md`](./search-e2e-acceptance.md). The rules there
+are authoritative for browser-visible behavior, clicked UI paths, returned
+search summaries, Browser View state, logs, stats, and artifact expectations.
+
 ### Parser Fixture Harness
 
 Purpose: stable selector/parser coverage.
@@ -797,4 +802,3 @@ Acceptance:
 - do not support arbitrary renderer-provided URLs
 - do not guarantee Google success when CAPTCHA appears
 - do not build local document/history indexing yet
-
