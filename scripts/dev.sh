@@ -4,6 +4,12 @@
 
 cd "$(dirname "$0")/.."
 
+NOISE_PATTERN='disabling flag --expose_wasm due to conflicting flags|Unknown VE context: language-mismatch|Request Autofill\.(enable|setAddresses) failed'
+
+run_electron_vite_dev() {
+    npx electron-vite dev "$@" 2> >(grep -Ev "$NOISE_PATTERN" >&2)
+}
+
 # 检测操作系统
 OS="$(uname -s)"
 
@@ -12,9 +18,9 @@ if [ "$OS" = "Darwin" ]; then
     # 检查是否以 root 用户运行
     if [ "$(id -u)" = "0" ]; then
         echo "检测到以 root 用户运行，使用 --no-sandbox 参数"
-        npx electron-vite dev -- --no-sandbox
+        run_electron_vite_dev -- --no-sandbox
     else
-        npx electron-vite dev
+        run_electron_vite_dev
     fi
     exit 0
 fi
@@ -24,7 +30,7 @@ if [ -z "$DISPLAY" ]; then
     echo "未检测到显示服务器，使用虚拟显示 (Xvfb)"
     # 使用 xvfb-run 运行
     if command -v xvfb-run &> /dev/null; then
-        xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24" npx electron-vite dev -- --no-sandbox
+        xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24" npx electron-vite dev -- --no-sandbox 2> >(grep -Ev "$NOISE_PATTERN" >&2)
     else
         echo "错误: Xvfb 未安装，无法在无显示环境下运行"
         echo "请安装: apt-get install xvfb"
@@ -34,8 +40,8 @@ else
     # 检查是否以 root 用户运行
     if [ "$(id -u)" = "0" ]; then
         echo "检测到以 root 用户运行，使用 --no-sandbox 参数"
-        npx electron-vite dev -- --no-sandbox
+        run_electron_vite_dev -- --no-sandbox
     else
-        npx electron-vite dev
+        run_electron_vite_dev
     fi
 fi
