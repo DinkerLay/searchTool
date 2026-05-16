@@ -160,26 +160,6 @@ function recordSearchLog(ctx: Context, args: {
   }
 }
 
-function buildAiSearchPrompt(query: string, results: NonNullable<Awaited<ReturnType<typeof searchGateway.megaSearch>>['results']>): string {
-  const citations = results.slice(0, 10).map((item, index) => (
-    `[${index + 1}] ${item.title}
-URL: ${item.url}
-Engine: ${item.engine}
-Domain: ${item.domain}
-Snippet: ${item.snippet || ''}`
-  )).join('\n\n')
-
-  return `问题：${query}
-
-传统搜索结果：
-${citations}
-
-请只基于以上搜索结果回答。要求：
-1. 先给出直接答案。
-2. 用 [1]、[2] 这样的编号标注引用。
-3. 如果搜索结果不足以回答，明确说明不足。`
-}
-
 function extractAssistantText(body: any): string {
   return body?.choices?.[0]?.message?.content ||
     body?.choices?.[0]?.text ||
@@ -193,7 +173,6 @@ async function callAiProvider(args: {
   providerId?: string
   accountId?: string
   query: string
-  prompt: string
   requestBody: Record<string, any>
 }): Promise<{
   answer: string
@@ -220,15 +199,17 @@ async function callAiProvider(args: {
   const chatRequest: ChatCompletionRequest = {
     model: args.model,
     stream: false,
+    web_search: true,
+    web_search_options: args.requestBody.web_search_options,
     temperature: typeof args.requestBody.temperature === 'number' ? args.requestBody.temperature : 0.2,
     messages: [
       {
         role: 'system',
-        content: args.requestBody.systemPrompt || '你是 Chat2API AI Search 助手。你必须基于传统搜索结果回答，并保留引用编号。',
+        content: args.requestBody.systemPrompt || '你是 Chat2API AI Search 助手。请使用当前模型/provider 自带的联网搜索能力回答用户 query，并尽可能给出来源或引用。',
       },
       {
         role: 'user',
-        content: args.prompt,
+        content: args.query,
       },
     ],
   }
@@ -312,6 +293,55 @@ async function callAiProvider(args: {
     model: actualModel,
     raw: result.body,
   }
+}
+
+function getChatProviders(): Provider[] {
+  return storeManager.getProviders().filter(provider =>
+    provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities)
+  )
+}
+
+function normalizeAiSearchTargets(body: Record<string, any>): Array<{ providerId?: string; accountId?: string; model: string }> {
+  if (Array.isArray(body.targets) && body.targets.length > 0) {
+    return body.targets
+      .map((target: any) => ({
+        providerId: target.providerId ? String(target.providerId) : undefined,
+        accountId: target.accountId ? String(target.accountId) : undefined,
+        model: target.model ? String(target.model) : '',
+      }))
+      .filter(target => target.model)
+  }
+
+  const providerIds = Array.isArray(body.providerIds)
+    ? body.providerIds.map((id: unknown) => String(id)).filter(Boolean)
+    : body.providerId
+      ? [String(body.providerId)]
+      : []
+
+  if (providerIds.length > 0) {
+    const providers = getChatProviders()
+    return providerIds.map(providerId => {
+      const provider = providers.find(item => item.id === providerId)
+      return {
+        providerId,
+        accountId: body.accountId ? String(body.accountId) : undefined,
+        model: body.model && provider?.supportedModels?.includes(String(body.model))
+          ? String(body.model)
+          : provider?.supportedModels?.[0] || String(body.model || ''),
+      }
+    }).filter(target => target.model)
+  }
+
+  if (body.model && typeof body.model === 'string') {
+    return [{ model: body.model }]
+  }
+
+  return getChatProviders()
+    .map(provider => ({
+      providerId: provider.id,
+      model: provider.supportedModels?.[0] || '',
+    }))
+    .filter(target => target.model)
 }
 
 router.get('/mega/engines', async (ctx) => {
@@ -411,107 +441,73 @@ router.post('/ai', async (ctx) => {
   const body = (ctx.request.body || {}) as Record<string, any>
   let query: SearchQuery | undefined
   try {
-    const action = (body.action || 'search') as SearchAction
-    if (!ACTIONS.includes(action)) {
-      throw new SearchError(SearchErrorReason.UnsupportedAction, `Unsupported search action: ${action}`, 400)
-    }
-    if (!body.model || typeof body.model !== 'string') {
-      throw new SearchError(SearchErrorReason.EmptyQuery, 'AI Search requires model', 400)
-    }
-
     const parsed = parseQuery(ctx, body)
-    const requestedEngine = body.engine ? String(body.engine).toLowerCase() as SearchEngineId : undefined
-    if (requestedEngine && !SEARCH_ENGINES.includes(requestedEngine)) {
-      throw new SearchError(SearchErrorReason.UnknownEngine, `Unknown search engine: ${requestedEngine}`, 404)
+    query = { ...parsed, engines: [] }
+    const targets = normalizeAiSearchTargets(body)
+    if (targets.length === 0) {
+      throw new SearchError(SearchErrorReason.NoEngines, 'AI Search requires at least one enabled chat provider/model', 503)
     }
-    const engines = requestedEngine ? [requestedEngine] : getConfiguredEngines(action, parsed.engines)
-    if (engines.length === 0) {
-      throw new SearchError(SearchErrorReason.NoEngines, 'No enabled search providers for this request', 503)
-    }
-    query = applySearchProviderDefaults(parsed, engines, action)
 
-    let searchEnvelope
-    let sourceStatus: Record<string, any> = { ok: true }
-    try {
-      searchEnvelope = requestedEngine
-        ? await searchGateway.search(requestedEngine, action, query)
-        : await searchGateway.megaSearch(action, query)
-    } catch (error) {
-      const searchError = error instanceof SearchError
-        ? error
-        : new SearchError(SearchErrorReason.EngineUnavailable, error instanceof Error ? error.message : String(error), 503)
-      sourceStatus = {
-        ok: false,
-        reason: searchError.reason,
-        message: searchError.message,
-        status: searchError.status,
+    const responses = await Promise.all(targets.map(async target => {
+      try {
+        const ai = await callAiProvider({
+          ctx,
+          model: target.model,
+          providerId: target.providerId,
+          accountId: target.accountId,
+          query: query!.text,
+          requestBody: body,
+        })
+        return {
+          ok: true,
+          answer: ai.answer,
+          provider: ai.provider,
+          account: ai.account,
+          model: ai.model,
+          raw: body.includeRaw ? ai.raw : undefined,
+        }
+      } catch (error) {
+        const searchError = error instanceof SearchError
+          ? error
+          : new SearchError(SearchErrorReason.EngineUnavailable, error instanceof Error ? error.message : String(error), 503)
+        return {
+          ok: false,
+          answer: '',
+          provider: target.providerId ? { id: target.providerId, name: target.providerId } : null,
+          account: target.accountId ? { id: target.accountId, name: target.accountId } : null,
+          model: target.model,
+          error: {
+            reason: searchError.reason,
+            message: searchError.message,
+            status: searchError.status,
+          },
+        }
       }
-      searchEnvelope = null
-    }
-
-    const results = searchEnvelope?.results || []
-    if (results.length === 0) {
-      ctx.body = {
-        answer: null,
-        citations: [],
-        provider: null,
-        model: body.model,
-        search: searchEnvelope,
-        source_status: sourceStatus,
-        message: sourceStatus.ok
-          ? 'No search results were available for AI Search.'
-          : 'Search source did not return usable results; see source_status.',
-      }
-      recordSearchLog(ctx, {
-        startedAt,
-        status: sourceStatus.ok ? 'success' : 'error',
-        statusCode: 200,
-        requestBody: JSON.stringify(body),
-        responseBody: JSON.stringify(ctx.body),
-        errorMessage: sourceStatus.ok ? undefined : sourceStatus.message,
-        query,
-      })
-      return
-    }
-
-    const prompt = buildAiSearchPrompt(query.text, results)
-    const ai = await callAiProvider({
-      ctx,
-      model: body.model,
-      providerId: body.providerId ? String(body.providerId) : undefined,
-      accountId: body.accountId ? String(body.accountId) : undefined,
-      query: query.text,
-      prompt,
-      requestBody: body,
-    })
-
-    const citations = results.slice(0, 10).map((item, index) => ({
-      index: index + 1,
-      title: item.title,
-      url: item.url,
-      snippet: item.snippet,
-      engine: item.engine,
-      domain: item.domain,
-      source: item.source,
-      published_at: item.published_at,
     }))
 
+    const successful = responses.filter(item => item.ok)
+
     ctx.body = {
-      answer: ai.answer,
-      citations,
-      provider: ai.provider,
-      account: ai.account,
-      model: ai.model,
-      search: searchEnvelope,
-      source_status: sourceStatus,
-      raw: body.includeRaw ? ai.raw : undefined,
+      query: query.text,
+      mode: 'provider_web_search',
+      answer: successful[0]?.answer || null,
+      provider: successful[0]?.provider || null,
+      model: successful[0]?.model || null,
+      responses,
+      provider_status: responses.map(item => ({
+        ok: item.ok,
+        provider: item.provider,
+        model: item.model,
+        error: item.error,
+      })),
     }
     recordSearchLog(ctx, {
       startedAt,
-      status: 'success',
+      status: successful.length > 0 ? 'success' : 'error',
       statusCode: 200,
       requestBody: JSON.stringify(body),
       responseBody: JSON.stringify(ctx.body),
+      errorMessage: successful.length > 0 ? undefined : 'All AI search providers failed',
       query,
     })
   } catch (error) {

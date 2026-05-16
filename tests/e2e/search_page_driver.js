@@ -101,25 +101,26 @@ async function main() {
           const error = document.querySelector('.text-destructive')?.textContent;
           if (error) throw new Error('Page AI Search failed: ' + error);
           const text = Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n');
-          return text.includes('AI Answer') && text.includes('Citations');
+          return text.includes('AI Answer') && text.includes('Provider-native web search');
         }, 'No AI Search answer rendered', 180000);
+
+      } else {
+        await waitFor(() => {
+          const error = document.querySelector('.text-destructive')?.textContent;
+          if (error) throw new Error('Page search failed: ' + error);
+          return document.querySelectorAll('a[target="_blank"]').length > 0;
+        }, 'No page search results rendered', 90000);
+
+        await waitFor(() => {
+          const text = Array.from(document.querySelectorAll('aside *')).map(textOf).join('\\n');
+          return text.includes('Status: done') && text.toLowerCase().includes('engine: ' + engine);
+        }, 'Browser View did not reach done state for selected provider');
       }
 
-      await waitFor(() => {
-        const error = document.querySelector('.text-destructive')?.textContent;
-        if (error) throw new Error('Page search failed: ' + error);
-        return document.querySelectorAll('a[target="_blank"]').length > 0;
-      }, 'No page search results rendered', mode === 'ai' ? 180000 : 90000);
-
-      await waitFor(() => {
-        const text = Array.from(document.querySelectorAll('aside *')).map(textOf).join('\\n');
-        return text.includes('Status: done') && text.toLowerCase().includes('engine: ' + engine);
-      }, 'Browser View did not reach done state for selected provider');
-
       const cards = Array.from(document.querySelectorAll('a[target="_blank"]')).filter(anchor => anchor.querySelector('h2'));
-      const top = cards[0];
+      const top = cards[0] || null;
       const badges = Array.from(document.querySelectorAll('span')).map(textOf);
-      if (!badges.some(value => value.toLowerCase() === engine)) {
+      if (mode !== 'ai' && !badges.some(value => value.toLowerCase() === engine)) {
         throw new Error('Selected provider badge not rendered: ' + engine);
       }
 
@@ -140,9 +141,9 @@ async function main() {
         resultCount: cards.length,
         hasAiAnswer: Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n').includes('AI Answer'),
         top: {
-          title: top.querySelector('h2')?.textContent || '',
-          url: top.href,
-          snippet: top.querySelector('p')?.textContent || '',
+          title: top?.querySelector('h2')?.textContent || '',
+          url: top?.href || '',
+          snippet: top?.querySelector('p')?.textContent || '',
         },
         browserViewText,
       };
@@ -153,12 +154,13 @@ async function main() {
   assert.equal(summary.engine, engine)
   assert.equal(summary.action, action)
   assert.equal(summary.mode, mode)
-  assert.ok(summary.resultCount > 0, 'Page rendered no results')
   if (mode === 'ai') {
     assert.equal(summary.hasAiAnswer, true, 'Page AI Search did not render an answer')
+  } else {
+    assert.ok(summary.resultCount > 0, 'Page rendered no results')
+    assert.ok(summary.top.title, 'Page top result missing title')
+    assert.ok(summary.top.url, 'Page top result missing URL')
   }
-  assert.ok(summary.top.title, 'Page top result missing title')
-  assert.ok(summary.top.url, 'Page top result missing URL')
 
   console.log(`PAGE_E2E_SUMMARY ${JSON.stringify(summary)}`)
   win.close()

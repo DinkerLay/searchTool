@@ -79,12 +79,9 @@ async function main() {
 
     const payload = {
       text: query,
-      action: 'search',
-      engines: engines.split(',').map(item => item.trim()).filter(Boolean),
-      mode: 'balanced',
-      limit: 5,
-      dedupe: true,
-      merge: true,
+      providerIds: process.env.SEARCH_AI_E2E_PROVIDER_IDS
+        ? process.env.SEARCH_AI_E2E_PROVIDER_IDS.split(',').map(item => item.trim()).filter(Boolean)
+        : undefined,
       model,
       providerId: process.env.SEARCH_AI_E2E_PROVIDER_ID || undefined,
       accountId: process.env.SEARCH_AI_E2E_ACCOUNT_ID || undefined,
@@ -97,11 +94,10 @@ async function main() {
     })
 
     assert.equal(res.status, 200, `AI Search failed: ${JSON.stringify(body)}`)
-    assert.ok(body.answer && typeof body.answer === 'string', 'AI Search returned no answer')
-    assert.ok(Array.isArray(body.citations) && body.citations.length > 0, 'AI Search returned no citations')
-    assert.ok(body.provider?.id, 'AI Search response missing provider id')
-    assert.ok(body.search?.results?.length > 0, 'AI Search response missing traditional search results')
-    assert.equal(body.source_status?.ok, true, `AI Search source status is not ok: ${JSON.stringify(body.source_status)}`)
+    assert.equal(body.mode, 'provider_web_search', 'AI Search did not use provider-native web search mode')
+    assert.ok(Array.isArray(body.responses) && body.responses.length > 0, 'AI Search returned no provider responses')
+    assert.ok(body.responses.some(item => item.ok && item.answer), `AI Search returned no successful provider answer: ${JSON.stringify(body.responses)}`)
+    assert.ok(Array.isArray(body.provider_status) && body.provider_status.length === body.responses.length, 'AI Search provider_status is missing or malformed')
 
     const afterStats = await waitForJson(`${base}/v1/search/stats`, 30000)
     assert.ok(
@@ -118,10 +114,14 @@ async function main() {
         base,
         query,
         model,
-        provider: body.provider,
-        citations: body.citations.length,
-        topCitation: body.citations[0],
-        answerPreview: body.answer.slice(0, 240),
+        mode: body.mode,
+        providers: body.responses.map(item => ({
+          ok: item.ok,
+          provider: item.provider,
+          model: item.model,
+          error: item.error,
+          answerPreview: item.answer?.slice(0, 160),
+        })),
       },
     }, null, 2))
   } finally {

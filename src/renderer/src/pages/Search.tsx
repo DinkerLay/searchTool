@@ -56,7 +56,23 @@ type BrowserViewStatus = {
 }
 
 type AiSearchResponse = {
+  query?: string
+  mode?: string
   answer: string | null
+  responses?: Array<{
+    ok: boolean
+    answer: string
+    provider?: { id: string; name: string } | null
+    account?: { id: string; name: string } | null
+    model?: string
+    error?: { reason?: string; message?: string; status?: number }
+  }>
+  provider_status?: Array<{
+    ok: boolean
+    provider?: { id: string; name: string } | null
+    model?: string
+    error?: { reason?: string; message?: string; status?: number }
+  }>
   citations: Array<{
     index: number
     title: string
@@ -113,7 +129,7 @@ export function Search() {
   const [proxyReady, setProxyReady] = useState(false)
   const [chatProviders, setChatProviders] = useState<Provider[]>([])
   const [availableModels, setAvailableModels] = useState<string[]>([])
-  const [selectedProviderId, setSelectedProviderId] = useState('')
+  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([])
   const [selectedModel, setSelectedModel] = useState('')
 
   useEffect(() => {
@@ -162,7 +178,7 @@ export function Search() {
       const models = enabledChatProviders.flatMap(provider => provider.supportedModels || [])
       setAvailableModels(models)
       if (first) {
-        setSelectedProviderId(first.id)
+        setSelectedProviderIds([first.id])
         setSelectedModel(first.supportedModels?.[0] || '')
       }
     }).catch(() => {})
@@ -259,7 +275,14 @@ export function Search() {
           dedupe,
           merge,
           model: selectedModel,
-          providerId: selectedProviderId,
+          providerIds: selectedProviderIds,
+          targets: selectedProviderIds.map((providerId) => {
+            const provider = chatProviders.find(item => item.id === providerId)
+            return {
+              providerId,
+              model: provider?.supportedModels?.[0] || selectedModel,
+            }
+          }).filter(target => target.model),
         }),
       })
       const data = await response.json()
@@ -292,8 +315,29 @@ export function Search() {
     })
   }
 
-  const selectedProvider = chatProviders.find(provider => provider.id === selectedProviderId)
+  const toggleAiProvider = (providerId: string) => {
+    setSelectedProviderIds((current) => {
+      if (current.includes(providerId)) {
+        const next = current.filter(item => item !== providerId)
+        return next.length ? next : current
+      }
+      return [...current, providerId]
+    })
+  }
+
+  const selectedProvider = chatProviders.find(provider => provider.id === selectedProviderIds[0])
   const modelOptions = selectedProvider?.supportedModels?.length ? selectedProvider.supportedModels : availableModels
+  const aiResponses = aiResult?.responses?.length
+    ? aiResult.responses
+    : aiResult
+      ? [{
+        ok: Boolean(aiResult.answer),
+        answer: aiResult.answer || aiResult.message || '',
+        provider: aiResult.provider,
+        model: aiResult.model,
+        error: aiResult.source_status?.ok === false ? aiResult.source_status : undefined,
+      }]
+      : []
 
   return (
     <div className="space-y-6">
@@ -392,24 +436,30 @@ export function Search() {
         </div>
 
         {tab === 'ai' && (
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="space-y-2 text-sm">
+              <span className="text-muted-foreground">AI providers</span>
+              <div className="flex flex-wrap gap-2">
+                {chatProviders.length === 0 && <span className="text-muted-foreground">Auto provider</span>}
+                {chatProviders.map(provider => (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    onClick={() => {
+                      toggleAiProvider(provider.id)
+                      if (!selectedModel && provider.supportedModels?.[0]) {
+                        setSelectedModel(provider.supportedModels[0])
+                      }
+                    }}
+                    className={`rounded-md border px-3 py-2 text-sm ${selectedProviderIds.includes(provider.id) ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background'}`}
+                  >
+                    {provider.name}
+                  </button>
+                ))}
+              </div>
+            </div>
             <label className="space-y-2 text-sm">
-              <span className="text-muted-foreground">LLM provider</span>
-              <select
-                value={selectedProviderId}
-                onChange={(event) => {
-                  const next = chatProviders.find(provider => provider.id === event.target.value)
-                  setSelectedProviderId(event.target.value)
-                  setSelectedModel(next?.supportedModels?.[0] || '')
-                }}
-                className="h-10 w-full rounded-md border border-input bg-background px-3"
-              >
-                {chatProviders.length === 0 && <option value="">Auto provider</option>}
-                {chatProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-              </select>
-            </label>
-            <label className="space-y-2 text-sm">
-              <span className="text-muted-foreground">Model</span>
+              <span className="text-muted-foreground">Fallback model</span>
               <select value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3">
                 {modelOptions.map(model => <option key={model} value={model}>{model}</option>)}
               </select>
@@ -444,45 +494,32 @@ export function Search() {
       )}
 
       {tab === 'ai' && aiResult && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="rounded-lg border border-border bg-card p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-medium text-foreground">AI Answer</h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-1 text-primary">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  AI Search
-                </span>
-                {aiResult.provider && <span>{aiResult.provider.name}</span>}
-                {aiResult.model && <span>{aiResult.model}</span>}
-              </div>
-            </div>
-            <div className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-              {aiResult.answer || aiResult.message || '没有生成回答。'}
-            </div>
-          </div>
+        <div className="space-y-4">
           <div className="rounded-lg border border-border bg-card p-4">
-            <h2 className="text-sm font-medium">Citations</h2>
-            <div className="mt-3 space-y-3">
-              {(aiResult.citations || []).map(item => (
-                <a key={`${item.index}-${item.url}`} href={item.url} target="_blank" rel="noreferrer" className="block rounded-md bg-muted p-3 text-xs hover:bg-muted/80">
-                  <div className="mb-1 flex items-center gap-2 text-muted-foreground">
-                    <span>[{item.index}]</span>
-                    <span className="uppercase">{item.engine}</span>
-                    <span>{item.domain}</span>
-                  </div>
-                  <div className="font-medium text-foreground">{item.title}</div>
-                  <p className="mt-1 line-clamp-3 text-muted-foreground">{item.snippet}</p>
-                </a>
-              ))}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-1 text-primary">
+                <Sparkles className="h-3.5 w-3.5" />
+                AI Search
+              </span>
+              <span>Provider-native web search</span>
+              <span>{aiResponses.filter(item => item.ok).length}/{aiResponses.length} providers ok</span>
             </div>
-            {aiResult.source_status && (
-              <div className={`mt-4 rounded-md border p-3 text-xs ${aiResult.source_status.ok ? 'border-green-500/30 text-green-600' : 'border-amber-500/30 text-amber-600'}`}>
-                Source: {aiResult.source_status.ok ? 'ok' : aiResult.source_status.reason || 'failed'}
-                {aiResult.source_status.message && <div className="mt-1 break-words">{aiResult.source_status.message}</div>}
-              </div>
-            )}
           </div>
+          {aiResponses.map((item, index) => (
+            <div key={`${item.provider?.id || 'provider'}-${item.model || index}`} className="rounded-lg border border-border bg-card p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-medium text-foreground">AI Answer</h2>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {item.provider && <span>{item.provider.name}</span>}
+                  {item.model && <span>{item.model}</span>}
+                  <span className={item.ok ? 'text-green-500' : 'text-destructive'}>{item.ok ? 'ok' : 'failed'}</span>
+                </div>
+              </div>
+              <div className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+                {item.ok ? item.answer || '没有生成回答。' : item.error?.message || 'AI provider failed.'}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
