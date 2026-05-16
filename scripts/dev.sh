@@ -4,7 +4,7 @@
 
 cd "$(dirname "$0")/.."
 
-NOISE_PATTERN='disabling flag --expose_wasm due to conflicting flags|Unknown VE context: language-mismatch|Request Autofill\.(enable|setAddresses) failed'
+NOISE_PATTERN='disabling flag --expose_wasm due to conflicting flags|Unknown VE context: language-mismatch|Request Autofill\.(enable|setAddresses) failed|TSM AdjustCapsLockLEDForKeyTransitionHandling|error messaging the mach port for IMKCFRunLoopWakeUpReliable'
 
 run_electron_vite_dev() {
     npx electron-vite dev "$@" 2> >(grep -Ev "$NOISE_PATTERN" >&2)

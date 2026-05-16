@@ -110,17 +110,51 @@ export function Search() {
   const [aiResult, setAiResult] = useState<AiSearchResponse | null>(null)
   const [browserView, setBrowserView] = useState<BrowserViewStatus | null>(null)
   const [proxyBase, setProxyBase] = useState('http://127.0.0.1:8080')
+  const [proxyReady, setProxyReady] = useState(false)
   const [chatProviders, setChatProviders] = useState<Provider[]>([])
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [selectedProviderId, setSelectedProviderId] = useState('')
   const [selectedModel, setSelectedModel] = useState('')
 
   useEffect(() => {
-    window.electronAPI?.config?.get?.().then((config: any) => {
-      if (config?.proxyHost && config?.proxyPort) {
-        setProxyBase(`http://${config.proxyHost}:${config.proxyPort}`)
+    let cancelled = false
+
+    async function initializeProxy() {
+      try {
+        const config = await window.electronAPI?.config?.get?.()
+        const host = config?.proxyHost || '127.0.0.1'
+        const port = Number(config?.proxyPort || 8080)
+        if (!cancelled) {
+          setProxyBase(`http://${host}:${port}`)
+        }
+
+        if (!window.electronAPI?.proxy?.getStatus || !window.electronAPI?.proxy?.start) {
+          if (!cancelled) setProxyReady(true)
+          return
+        }
+
+        const status = await window.electronAPI.proxy.getStatus()
+        if (status?.isRunning) {
+          if (!cancelled) setProxyReady(true)
+          return
+        }
+
+        const started = await window.electronAPI.proxy.start(port)
+        if (!cancelled) {
+          setProxyReady(started)
+          if (!started) {
+            setError('Proxy service is not running. Start the proxy from Proxy Settings, then try Search again.')
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setProxyReady(false)
+          setError(err instanceof Error ? err.message : String(err))
+        }
       }
-    }).catch(() => {})
+    }
+
+    initializeProxy()
     window.electronAPI?.providers?.getAll?.().then((providers: Provider[]) => {
       const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
       setChatProviders(enabledChatProviders)
@@ -132,9 +166,14 @@ export function Search() {
         setSelectedModel(first.supportedModels?.[0] || '')
       }
     }).catch(() => {})
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
+    if (!proxyReady) return
     if (chatProviders.length > 0) return
     fetch(`${proxyBase}/v1/models`)
       .then(res => res.json())
@@ -146,9 +185,10 @@ export function Search() {
         }
       })
       .catch(() => {})
-  }, [chatProviders.length, proxyBase, selectedModel])
+  }, [chatProviders.length, proxyBase, proxyReady, selectedModel])
 
   useEffect(() => {
+    if (!proxyReady) return
     const timer = window.setInterval(() => {
       fetch(`${proxyBase}/v1/search/browser-view/status`)
         .then(res => res.json())
@@ -156,7 +196,7 @@ export function Search() {
         .catch(() => {})
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [proxyBase])
+  }, [proxyBase, proxyReady])
 
   const apiUrl = useMemo(() => {
     const params = new URLSearchParams()
@@ -174,6 +214,10 @@ export function Search() {
   }, [action, dedupe, engines, limit, mega, merge, mode, proxyBase, query])
 
   const runSearch = async (): Promise<SearchEnvelope | null> => {
+    if (!proxyReady) {
+      setError('Proxy service is still starting. Please try again in a moment.')
+      return null
+    }
     setLoading(true)
     setError(null)
     try {
@@ -194,6 +238,10 @@ export function Search() {
   }
 
   const runAiSearch = async () => {
+    if (!proxyReady) {
+      setError('Proxy service is still starting. Please try again in a moment.')
+      return
+    }
     setAiLoading(true)
     setAiResult(null)
     setError(null)
@@ -288,7 +336,7 @@ export function Search() {
             />
             <Button variant="outline" onClick={() => setQuery(pickRandomQuery())}>Random</Button>
           </div>
-          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={loading || aiLoading || !query.trim() || (tab === 'ai' && !selectedModel)}>
+          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={!proxyReady || loading || aiLoading || !query.trim() || (tab === 'ai' && !selectedModel)}>
             {loading || aiLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : tab === 'ai' ? <Sparkles className="mr-2 h-4 w-4" /> : <SearchIcon className="mr-2 h-4 w-4" />}
             {tab === 'ai' ? 'AI Search' : 'Search'}
           </Button>
@@ -384,6 +432,9 @@ export function Search() {
         <div className="mt-4 rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground break-all">
           {apiUrl}
         </div>
+        {!proxyReady && (
+          <div className="mt-3 text-xs text-muted-foreground">Proxy service is starting...</div>
+        )}
       </div>
 
       {error && (
