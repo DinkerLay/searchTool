@@ -386,54 +386,58 @@ export function Search() {
           </Button>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-3">
-          {([
-            ['search', Globe, 'Web'],
-            ['news', Newspaper, 'News'],
-            ['image', ImageIcon, 'Image'],
-          ] as const).map(([value, Icon, label]) => (
-            <button
-              key={value}
-              onClick={() => setAction(value)}
-              className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm ${action === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-        </div>
+        {tab === 'search' && (
+          <>
+            <div className="mt-4 flex flex-wrap gap-3">
+              {([
+                ['search', Globe, 'Web'],
+                ['news', Newspaper, 'News'],
+                ['image', ImageIcon, 'Image'],
+              ] as const).map(([value, Icon, label]) => (
+                <button
+                  key={value}
+                  onClick={() => setAction(value)}
+                  className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm ${action === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <label className="space-y-2 text-sm">
-            <span className="text-muted-foreground">Provider</span>
-            <select value={mega ? 'mega' : 'single'} onChange={(e) => setMega(e.target.value === 'mega')} className="h-10 w-full rounded-md border border-input bg-background px-3">
-              <option value="mega">Mega</option>
-              <option value="single">Selected provider</option>
-            </select>
-          </label>
-          <label className="space-y-2 text-sm">
-            <span className="text-muted-foreground">Mega strategy</span>
-            <select value={mode} onChange={(e) => setMode(e.target.value as SearchMode)} className="h-10 w-full rounded-md border border-input bg-background px-3" disabled={!mega}>
-              <option value="balanced">Balanced</option>
-              <option value="fast">Fast</option>
-              <option value="any">Any</option>
-            </select>
-          </label>
-          <label className="space-y-2 text-sm">
-            <span className="text-muted-foreground">Limit</span>
-            <input type="number" min={1} max={100} value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="h-10 w-full rounded-md border border-input bg-background px-3" />
-          </label>
-          <div className="flex items-end gap-4 text-sm">
-            <label className="flex h-10 items-center gap-2">
-              <input type="checkbox" checked={dedupe} onChange={(e) => setDedupe(e.target.checked)} />
-              Dedupe
-            </label>
-            <label className="flex h-10 items-center gap-2">
-              <input type="checkbox" checked={merge} onChange={(e) => setMerge(e.target.checked)} />
-              Merge
-            </label>
-          </div>
-        </div>
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <label className="space-y-2 text-sm">
+                <span className="text-muted-foreground">Provider</span>
+                <select value={mega ? 'mega' : 'single'} onChange={(e) => setMega(e.target.value === 'mega')} className="h-10 w-full rounded-md border border-input bg-background px-3">
+                  <option value="mega">Mega</option>
+                  <option value="single">Selected provider</option>
+                </select>
+              </label>
+              <label className="space-y-2 text-sm">
+                <span className="text-muted-foreground">Mega strategy</span>
+                <select value={mode} onChange={(e) => setMode(e.target.value as SearchMode)} className="h-10 w-full rounded-md border border-input bg-background px-3" disabled={!mega}>
+                  <option value="balanced">Balanced</option>
+                  <option value="fast">Fast</option>
+                  <option value="any">Any</option>
+                </select>
+              </label>
+              <label className="space-y-2 text-sm">
+                <span className="text-muted-foreground">Limit</span>
+                <input type="number" min={1} max={100} value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="h-10 w-full rounded-md border border-input bg-background px-3" />
+              </label>
+              <div className="flex items-end gap-4 text-sm">
+                <label className="flex h-10 items-center gap-2">
+                  <input type="checkbox" checked={dedupe} onChange={(e) => setDedupe(e.target.checked)} />
+                  Dedupe
+                </label>
+                <label className="flex h-10 items-center gap-2">
+                  <input type="checkbox" checked={merge} onChange={(e) => setMerge(e.target.checked)} />
+                  Merge
+                </label>
+              </div>
+            </div>
+          </>
+        )}
 
         {tab === 'ai' && (
           <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
@@ -467,21 +471,25 @@ export function Search() {
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {ENGINES.map((engine) => (
-            <button
-              key={engine}
-              onClick={() => toggleEngine(engine)}
-              className={`rounded-md border px-3 py-2 text-sm capitalize ${engines.includes(engine) ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background'}`}
-            >
-              {engine}
-            </button>
-          ))}
-        </div>
+        {tab === 'search' && (
+          <>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {ENGINES.map((engine) => (
+                <button
+                  key={engine}
+                  onClick={() => toggleEngine(engine)}
+                  className={`rounded-md border px-3 py-2 text-sm capitalize ${engines.includes(engine) ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background'}`}
+                >
+                  {engine}
+                </button>
+              ))}
+            </div>
 
-        <div className="mt-4 rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground break-all">
-          {apiUrl}
-        </div>
+            <div className="mt-4 rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground break-all">
+              {apiUrl}
+            </div>
+          </>
+        )}
         {!proxyReady && (
           <div className="mt-3 text-xs text-muted-foreground">Proxy service is starting...</div>
         )}
@@ -523,6 +531,7 @@ export function Search() {
         </div>
       )}
 
+      {tab === 'search' && (
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <div className="space-y-3">
           {(result?.results || []).map((item) => (
@@ -596,6 +605,7 @@ export function Search() {
           </div>
         </aside>
       </div>
+      )}
     </div>
   )
 }
