@@ -167,6 +167,32 @@ function extractAssistantText(body: any): string {
     ''
 }
 
+const DEFAULT_AI_SEARCH_SYSTEM_PROMPT = `Search task:
+Find reliable information for the query below.
+
+Requirements:
+- Use your native web search capability.
+- Prefer primary or high-authority sources.
+- For news/current events, prioritize results published or updated within the requested time window.
+- Do not answer from memory when search results are available.
+- Include source URLs for every factual claim that depends on web results.
+- If the requested time window cannot be verified from sources, say so explicitly.
+
+Return format:
+1. Summary
+   A concise answer based only on searched sources.
+
+2. Sources
+   For each source, include:
+   - title
+   - publisher/domain
+   - published or updated time if available
+   - URL
+   - key evidence from the source
+
+3. Notes
+   Mention conflicts, uncertainty, missing timestamps, paywalls, or inaccessible pages.`
+
 async function callAiProvider(args: {
   ctx: Context
   model: string
@@ -205,7 +231,7 @@ async function callAiProvider(args: {
     messages: [
       {
         role: 'system',
-        content: args.requestBody.systemPrompt || '你是 Chat2API AI Search 助手。请使用当前模型/provider 自带的联网搜索能力回答用户 query，并尽可能给出来源或引用。',
+        content: args.requestBody.systemPrompt || DEFAULT_AI_SEARCH_SYSTEM_PROMPT,
       },
       {
         role: 'user',
