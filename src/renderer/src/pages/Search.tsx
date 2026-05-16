@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search as SearchIcon, Loader2, Copy, Globe, Newspaper, ImageIcon, Monitor, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { Provider } from '@/types/electron'
 
 type SearchAction = 'search' | 'news' | 'image'
 type SearchMode = 'fast' | 'any' | 'balanced'
@@ -104,6 +103,12 @@ const QUERY_POOL = [
   'TypeScript 泛型 教程',
   'Electron 托盘 应用',
 ]
+const DEFAULT_AI_SEARCH_MODELS = [
+  'deepseek-v4-pro-search',
+  'deepseek-v4-pro-think-search',
+  'Qwen3.6-Plus',
+  'Auto',
+]
 
 function pickRandomQuery(): string {
   return QUERY_POOL[Math.floor(Math.random() * QUERY_POOL.length)]
@@ -127,10 +132,8 @@ export function Search() {
   const [browserView, setBrowserView] = useState<BrowserViewStatus | null>(null)
   const [proxyBase, setProxyBase] = useState('http://127.0.0.1:8080')
   const [proxyReady, setProxyReady] = useState(false)
-  const [chatProviders, setChatProviders] = useState<Provider[]>([])
   const [availableModels, setAvailableModels] = useState<string[]>([])
-  const [selectedProviderIds, setSelectedProviderIds] = useState<string[]>([])
-  const [selectedModel, setSelectedModel] = useState('')
+  const [selectedAiModels, setSelectedAiModels] = useState<string[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -171,16 +174,12 @@ export function Search() {
     }
 
     initializeProxy()
-    window.electronAPI?.providers?.getAll?.().then((providers: Provider[]) => {
+    window.electronAPI?.providers?.getAll?.().then((providers: any[]) => {
       const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
-      setChatProviders(enabledChatProviders)
-      const first = enabledChatProviders[0]
-      const models = enabledChatProviders.flatMap(provider => provider.supportedModels || [])
+      const models = Array.from(new Set(enabledChatProviders.flatMap(provider => provider.supportedModels || [])))
       setAvailableModels(models)
-      if (first) {
-        setSelectedProviderIds([first.id])
-        setSelectedModel(first.supportedModels?.[0] || '')
-      }
+      const defaults = DEFAULT_AI_SEARCH_MODELS.filter(model => models.includes(model))
+      setSelectedAiModels(defaults.length ? defaults : models.slice(0, 1))
     }).catch(() => {})
 
     return () => {
@@ -190,18 +189,19 @@ export function Search() {
 
   useEffect(() => {
     if (!proxyReady) return
-    if (chatProviders.length > 0) return
+    if (availableModels.length > 0) return
     fetch(`${proxyBase}/v1/models`)
       .then(res => res.json())
       .then(data => {
         const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
         setAvailableModels(models)
-        if (!selectedModel && models[0]) {
-          setSelectedModel(models[0])
+        if (selectedAiModels.length === 0) {
+          const defaults = DEFAULT_AI_SEARCH_MODELS.filter(model => models.includes(model))
+          setSelectedAiModels(defaults.length ? defaults : models.slice(0, 1))
         }
       })
       .catch(() => {})
-  }, [chatProviders.length, proxyBase, proxyReady, selectedModel])
+  }, [availableModels.length, proxyBase, proxyReady, selectedAiModels.length])
 
   useEffect(() => {
     if (!proxyReady) return
@@ -274,15 +274,8 @@ export function Search() {
           limit,
           dedupe,
           merge,
-          model: selectedModel,
-          providerIds: selectedProviderIds,
-          targets: selectedProviderIds.map((providerId) => {
-            const provider = chatProviders.find(item => item.id === providerId)
-            return {
-              providerId,
-              model: provider?.supportedModels?.[0] || selectedModel,
-            }
-          }).filter(target => target.model),
+          model: selectedAiModels[0],
+          targets: selectedAiModels.map(model => ({ model })),
         }),
       })
       const data = await response.json()
@@ -315,18 +308,16 @@ export function Search() {
     })
   }
 
-  const toggleAiProvider = (providerId: string) => {
-    setSelectedProviderIds((current) => {
-      if (current.includes(providerId)) {
-        const next = current.filter(item => item !== providerId)
+  const toggleAiModel = (model: string) => {
+    setSelectedAiModels((current) => {
+      if (current.includes(model)) {
+        const next = current.filter(item => item !== model)
         return next.length ? next : current
       }
-      return [...current, providerId]
+      return [...current, model]
     })
   }
 
-  const selectedProvider = chatProviders.find(provider => provider.id === selectedProviderIds[0])
-  const modelOptions = selectedProvider?.supportedModels?.length ? selectedProvider.supportedModels : availableModels
   const aiResponses = aiResult?.responses?.length
     ? aiResult.responses
     : aiResult
@@ -380,7 +371,7 @@ export function Search() {
             />
             <Button variant="outline" onClick={() => setQuery(pickRandomQuery())}>Random</Button>
           </div>
-          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={!proxyReady || loading || aiLoading || !query.trim() || (tab === 'ai' && !selectedModel)}>
+          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={!proxyReady || loading || aiLoading || !query.trim() || (tab === 'ai' && selectedAiModels.length === 0)}>
             {loading || aiLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : tab === 'ai' ? <Sparkles className="mr-2 h-4 w-4" /> : <SearchIcon className="mr-2 h-4 w-4" />}
             {tab === 'ai' ? 'AI Search' : 'Search'}
           </Button>
@@ -440,34 +431,21 @@ export function Search() {
         )}
 
         {tab === 'ai' && (
-          <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-2 text-sm">
-              <span className="text-muted-foreground">AI providers</span>
-              <div className="flex flex-wrap gap-2">
-                {chatProviders.length === 0 && <span className="text-muted-foreground">Auto provider</span>}
-                {chatProviders.map(provider => (
-                  <button
-                    key={provider.id}
-                    type="button"
-                    onClick={() => {
-                      toggleAiProvider(provider.id)
-                      if (!selectedModel && provider.supportedModels?.[0]) {
-                        setSelectedModel(provider.supportedModels[0])
-                      }
-                    }}
-                    className={`rounded-md border px-3 py-2 text-sm ${selectedProviderIds.includes(provider.id) ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background'}`}
-                  >
-                    {provider.name}
-                  </button>
-                ))}
-              </div>
+          <div className="mt-4 space-y-2 text-sm">
+            <span className="text-muted-foreground">AI search models</span>
+            <div className="flex flex-wrap gap-2">
+              {availableModels.length === 0 && <span className="text-muted-foreground">Loading models...</span>}
+              {availableModels.map(model => (
+                <button
+                  key={model}
+                  type="button"
+                  onClick={() => toggleAiModel(model)}
+                  className={`rounded-md border px-3 py-2 text-sm ${selectedAiModels.includes(model) ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background'}`}
+                >
+                  {model}
+                </button>
+              ))}
             </div>
-            <label className="space-y-2 text-sm">
-              <span className="text-muted-foreground">Fallback model</span>
-              <select value={selectedModel} onChange={(event) => setSelectedModel(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3">
-                {modelOptions.map(model => <option key={model} value={model}>{model}</option>)}
-              </select>
-            </label>
           </div>
         )}
 
@@ -509,7 +487,7 @@ export function Search() {
                 <Sparkles className="h-3.5 w-3.5" />
                 AI Search
               </span>
-              <span>Provider-native web search</span>
+              <span>Model web search</span>
               <span>{aiResponses.filter(item => item.ok).length}/{aiResponses.length} providers ok</span>
             </div>
           </div>
