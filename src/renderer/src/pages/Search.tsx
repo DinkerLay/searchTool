@@ -1,11 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search as SearchIcon, Loader2, Copy, Globe, Newspaper, ImageIcon, Monitor, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Discovery, type DiscoveryTabValue } from '../../../extensions/discovery/renderer/pages/Discovery'
+import { DiscoveryAdvancedPanel } from '../../../extensions/discovery/renderer/components/DiscoveryAdvancedPanel'
+import { resolveDiscoveryModelSelection } from '../../../extensions/discovery/shared/modelPresets'
+import { DEFAULT_DISCOVERY_AI_MODELS } from '../../../extensions/discovery/shared/types'
+import { appendDiscoverySearchParams } from '../../../extensions/discovery/shared/searchParams'
 
 type SearchAction = 'search' | 'news' | 'image'
 type SearchMode = 'fast' | 'any' | 'balanced'
 type Engine = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
-type PageTab = 'search' | 'ai'
+type FetchResponse = {
+  title?: string
+  final_url?: string
+  markdown?: string
+  text?: string
+  content_type?: string
+  fetch_method?: string
+  error?: string
+  message?: string
+}
+
+type CaptchaNotice = {
+  reason: 'captcha_required'
+  message: string
+  verify_url?: string
+  engine?: string
+  action?: string
+}
 
 type SearchEnvelope = {
   query?: { text: string; engines_requested: Engine[] }
@@ -103,19 +125,13 @@ const QUERY_POOL = [
   'TypeScript 泛型 教程',
   'Electron 托盘 应用',
 ]
-const DEFAULT_AI_SEARCH_MODELS = [
-  'deepseek-v4-pro-search',
-  'deepseek-v4-pro-think-search',
-  'Qwen3.6-Plus',
-  'Auto',
-]
 
 function pickRandomQuery(): string {
   return QUERY_POOL[Math.floor(Math.random() * QUERY_POOL.length)]
 }
 
 export function Search() {
-  const [tab, setTab] = useState<PageTab>('search')
+  const [tab, setTab] = useState<DiscoveryTabValue>('search')
   const [query, setQuery] = useState(pickRandomQuery)
   const [action, setAction] = useState<SearchAction>('search')
   const [mode, setMode] = useState<SearchMode>('balanced')
@@ -134,6 +150,47 @@ export function Search() {
   const [proxyReady, setProxyReady] = useState(false)
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [selectedAiModels, setSelectedAiModels] = useState<string[]>([])
+  const [unavailableAiModels, setUnavailableAiModels] = useState<string[]>([])
+  const [fetchLoading, setFetchLoading] = useState(false)
+  const [fetchResult, setFetchResult] = useState<FetchResponse | null>(null)
+  const [captchaNotice, setCaptchaNotice] = useState<CaptchaNotice | null>(null)
+  const [lang, setLang] = useState('')
+  const [region, setRegion] = useState('')
+  const [dateWindow, setDateWindow] = useState('')
+  const [siteFilter, setSiteFilter] = useState('')
+  const [fileType, setFileType] = useState('')
+  const [timeoutMs, setTimeoutMs] = useState(12000)
+
+  const applyModelSelection = (models: string[], requestedModels?: string[]) => {
+    const uniqueModels = Array.from(new Set(models.filter(Boolean)))
+    const resolved = resolveDiscoveryModelSelection(
+      uniqueModels,
+      requestedModels && requestedModels.length > 0 ? requestedModels : DEFAULT_DISCOVERY_AI_MODELS,
+    )
+    setAvailableModels(uniqueModels)
+    setSelectedAiModels(resolved.selected)
+    setUnavailableAiModels(resolved.unavailable)
+  }
+
+  const refreshAvailableModels = async (requestedModels?: string[]) => {
+    const providerModels = await window.electronAPI?.providers?.getAll?.()
+      .then((providers: any[]) => {
+        const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
+        return Array.from(new Set(enabledChatProviders.flatMap(provider => provider.supportedModels || [])))
+      })
+      .catch(() => [])
+
+    if (providerModels.length > 0) {
+      applyModelSelection(providerModels, requestedModels)
+      return
+    }
+
+    if (!proxyReady) return
+    const response = await fetch(`${proxyBase}/v1/models`)
+    const data = await response.json()
+    const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
+    applyModelSelection(models, requestedModels)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -174,13 +231,7 @@ export function Search() {
     }
 
     initializeProxy()
-    window.electronAPI?.providers?.getAll?.().then((providers: any[]) => {
-      const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
-      const models = Array.from(new Set(enabledChatProviders.flatMap(provider => provider.supportedModels || [])))
-      setAvailableModels(models)
-      const defaults = DEFAULT_AI_SEARCH_MODELS.filter(model => models.includes(model))
-      setSelectedAiModels(defaults.length ? defaults : models.slice(0, 1))
-    }).catch(() => {})
+    refreshAvailableModels().catch(() => {})
 
     return () => {
       cancelled = true
@@ -190,18 +241,9 @@ export function Search() {
   useEffect(() => {
     if (!proxyReady) return
     if (availableModels.length > 0) return
-    fetch(`${proxyBase}/v1/models`)
-      .then(res => res.json())
-      .then(data => {
-        const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
-        setAvailableModels(models)
-        if (selectedAiModels.length === 0) {
-          const defaults = DEFAULT_AI_SEARCH_MODELS.filter(model => models.includes(model))
-          setSelectedAiModels(defaults.length ? defaults : models.slice(0, 1))
-        }
-      })
+    refreshAvailableModels(selectedAiModels)
       .catch(() => {})
-  }, [availableModels.length, proxyBase, proxyReady, selectedAiModels.length])
+  }, [availableModels.length, proxyBase, proxyReady, selectedAiModels])
 
   useEffect(() => {
     if (!proxyReady) return
@@ -216,10 +258,18 @@ export function Search() {
 
   const apiUrl = useMemo(() => {
     const params = new URLSearchParams()
-    params.set('text', query)
-    params.set('limit', String(limit))
-    params.set('dedupe', String(dedupe))
-    params.set('merge', String(merge))
+    appendDiscoverySearchParams(params, {
+      text: query,
+      limit,
+      dedupe,
+      merge,
+      lang: lang || undefined,
+      region: region || undefined,
+      date: dateWindow || undefined,
+      site: siteFilter || undefined,
+      file: fileType || undefined,
+      timeoutMs,
+    })
     if (mega) {
       params.set('engines', engines.join(','))
       params.set('mode', mode)
@@ -227,7 +277,13 @@ export function Search() {
     }
     const engine = engines[0] || 'bing'
     return `${proxyBase}/v1/search/${engine}/${action}?${params.toString()}`
-  }, [action, dedupe, engines, limit, mega, merge, mode, proxyBase, query])
+  }, [action, dateWindow, dedupe, engines, fileType, lang, limit, mega, merge, mode, proxyBase, query, region, siteFilter, timeoutMs])
+
+  const discoveryApiUrl = useMemo(() => {
+    if (tab === 'ai-search') return `${proxyBase}/v1/search/ai`
+    if (tab === 'fetch') return `${proxyBase}/v1/ext/fetch`
+    return apiUrl
+  }, [apiUrl, proxyBase, tab])
 
   const runSearch = async (): Promise<SearchEnvelope | null> => {
     if (!proxyReady) {
@@ -236,11 +292,15 @@ export function Search() {
     }
     setLoading(true)
     setError(null)
+    setCaptchaNotice(null)
     try {
       const response = await fetch(apiUrl)
       const data = await response.json()
       setResult(data)
       if (!response.ok) {
+        if (data?.reason === 'captcha_required') {
+          setCaptchaNotice(data)
+        }
         setError(data.message || data.reason || 'Search failed')
         return null
       }
@@ -261,6 +321,7 @@ export function Search() {
     setAiLoading(true)
     setAiResult(null)
     setError(null)
+    setCaptchaNotice(null)
     try {
       const response = await fetch(`${proxyBase}/v1/search/ai`, {
         method: 'POST',
@@ -276,6 +337,15 @@ export function Search() {
           merge,
           model: selectedAiModels[0],
           targets: selectedAiModels.map(model => ({ model })),
+          language: lang || undefined,
+          region: region || undefined,
+          timeWindow: dateWindow || undefined,
+          web_search_options: {
+            language: lang || undefined,
+            region: region || undefined,
+            time_window: dateWindow || undefined,
+            max_sources: limit,
+          },
         }),
       })
       const data = await response.json()
@@ -294,6 +364,41 @@ export function Search() {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setAiLoading(false)
+    }
+  }
+
+  const runFetch = async () => {
+    if (!proxyReady) {
+      setError('Proxy service is still starting. Please try again in a moment.')
+      return
+    }
+    setFetchLoading(true)
+    setFetchResult(null)
+    setError(null)
+    setCaptchaNotice(null)
+    try {
+      const response = await fetch(`${proxyBase}/v1/ext/fetch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: query,
+          mode: 'readable',
+          format: 'markdown',
+          render: 'auto',
+        }),
+      })
+      const data = await response.json()
+      setFetchResult(data)
+      if (!response.ok) {
+        if (data?.reason === 'captcha_required') {
+          setCaptchaNotice(data)
+        }
+        setError(data?.message || data?.error || 'Fetch failed')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setFetchLoading(false)
     }
   }
 
@@ -330,50 +435,22 @@ export function Search() {
       }]
       : []
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Search</h1>
-          <p className="text-sm text-muted-foreground">OpenSERP-style traditional search and AI Search through the existing Chat2API proxy.</p>
-        </div>
-        <Button variant="outline" onClick={() => navigator.clipboard.writeText(apiUrl)}>
-          <Copy className="mr-2 h-4 w-4" />
-          Copy API URL
-        </Button>
-      </div>
-
-      <div className="flex gap-2 border-b border-border">
-        {([
-          ['search', SearchIcon, 'Search'],
-          ['ai', Sparkles, 'AI Search'],
-        ] as const).map(([value, Icon, label]) => (
-          <button
-            key={value}
-            onClick={() => setTab(value)}
-            className={`inline-flex h-10 items-center gap-2 border-b-2 px-3 text-sm ${tab === value ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="rounded-lg border border-border bg-card p-4">
+  const toolbar = (
+    <div className="rounded-lg border border-border bg-card p-4">
         <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
           <div className="flex gap-2">
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && (tab === 'ai' ? runAiSearch() : runSearch())}
+              onKeyDown={(event) => event.key === 'Enter' && (tab === 'ai-search' ? runAiSearch() : tab === 'fetch' ? runFetch() : runSearch())}
               className="h-10 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-              placeholder="Search query"
+              placeholder={tab === 'fetch' ? 'URL to fetch' : 'Search query'}
             />
             <Button variant="outline" onClick={() => setQuery(pickRandomQuery())}>Random</Button>
           </div>
-          <Button onClick={tab === 'ai' ? runAiSearch : runSearch} disabled={!proxyReady || loading || aiLoading || !query.trim() || (tab === 'ai' && selectedAiModels.length === 0)}>
-            {loading || aiLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : tab === 'ai' ? <Sparkles className="mr-2 h-4 w-4" /> : <SearchIcon className="mr-2 h-4 w-4" />}
-            {tab === 'ai' ? 'AI Search' : 'Search'}
+          <Button onClick={tab === 'ai-search' ? runAiSearch : tab === 'fetch' ? runFetch : runSearch} disabled={!proxyReady || loading || aiLoading || fetchLoading || !query.trim() || (tab === 'ai-search' && selectedAiModels.length === 0)}>
+            {loading || aiLoading || fetchLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : tab === 'ai-search' ? <Sparkles className="mr-2 h-4 w-4" /> : <SearchIcon className="mr-2 h-4 w-4" />}
+            {tab === 'ai-search' ? 'AI Search' : tab === 'fetch' ? 'Fetch' : 'Search'}
           </Button>
         </div>
 
@@ -430,9 +507,14 @@ export function Search() {
           </>
         )}
 
-        {tab === 'ai' && (
+        {tab === 'ai-search' && (
           <div className="mt-4 space-y-2 text-sm">
-            <span className="text-muted-foreground">AI search models</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-muted-foreground">AI search models</span>
+              <Button type="button" variant="outline" onClick={() => refreshAvailableModels(selectedAiModels)} disabled={aiLoading || fetchLoading}>
+                Refresh models
+              </Button>
+            </div>
             <div className="flex flex-wrap gap-2">
               {availableModels.length === 0 && <span className="text-muted-foreground">Loading models...</span>}
               {availableModels.map(model => (
@@ -446,6 +528,15 @@ export function Search() {
                 </button>
               ))}
             </div>
+            {unavailableAiModels.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {unavailableAiModels.map(model => (
+                  <span key={model} className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-400">
+                    {model} unavailable
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -472,14 +563,16 @@ export function Search() {
           <div className="mt-3 text-xs text-muted-foreground">Proxy service is starting...</div>
         )}
       </div>
+  )
 
-      {error && (
+  const aiSearchContent = (
+    <div className="space-y-4">
+      {error && tab === 'ai-search' && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
         </div>
       )}
-
-      {tab === 'ai' && aiResult && (
+      {aiResult ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -488,7 +581,7 @@ export function Search() {
                 AI Search
               </span>
               <span>Model web search</span>
-              <span>{aiResponses.filter(item => item.ok).length}/{aiResponses.length} providers ok</span>
+              <span>{aiResponses.filter(item => item.ok).length}/{aiResponses.length} models ok</span>
             </div>
           </div>
           {aiResponses.map((item, index) => (
@@ -507,9 +600,70 @@ export function Search() {
             </div>
           ))}
         </div>
+      ) : (
+        <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground">
+          Select one or more models, then run AI Search.
+        </div>
       )}
+    </div>
+  )
 
-      {tab === 'search' && (
+  const searchContent = (
+      <>
+      {error && tab === 'search' && (
+        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      {captchaNotice && tab === 'search' && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+          <div className="font-medium text-foreground">Human verification required</div>
+          <div className="mt-1 text-muted-foreground">
+            {captchaNotice.engine ? `${captchaNotice.engine} ` : ''}{captchaNotice.action ? `${captchaNotice.action} ` : ''}requires verification before Search can continue.
+          </div>
+          {captchaNotice.verify_url && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3"
+              onClick={() => window.electronAPI?.app?.openExternal?.(captchaNotice.verify_url!)}
+            >
+              Open Verification Window
+            </Button>
+          )}
+        </div>
+      )}
+      <DiscoveryAdvancedPanel
+        title="Advanced search parameters"
+        description="These values are appended directly to the engine-backed search request."
+      >
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Language</span>
+            <input value={lang} onChange={(event) => setLang(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3" placeholder="en-US" />
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Region</span>
+            <input value={region} onChange={(event) => setRegion(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3" placeholder="us" />
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Date window</span>
+            <input value={dateWindow} onChange={(event) => setDateWindow(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3" placeholder="d1, w1, m1" />
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Site filter</span>
+            <input value={siteFilter} onChange={(event) => setSiteFilter(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3" placeholder="example.com" />
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">File type</span>
+            <input value={fileType} onChange={(event) => setFileType(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3" placeholder="pdf" />
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Timeout (ms)</span>
+            <input type="number" min={1000} max={60000} value={timeoutMs} onChange={(event) => setTimeoutMs(Number(event.target.value) || 1000)} className="h-10 w-full rounded-md border border-input bg-background px-3" />
+          </label>
+        </div>
+      </DiscoveryAdvancedPanel>
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <div className="space-y-3">
           {(result?.results || []).map((item) => (
@@ -583,9 +737,73 @@ export function Search() {
           </div>
         </aside>
       </div>
+      </>
+  )
+
+  const fetchContent = (
+    <div className="space-y-4">
+      {error && tab === 'fetch' && (
+        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      {captchaNotice && tab === 'fetch' && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+          <div className="font-medium text-foreground">Human verification required</div>
+          <div className="mt-1 text-muted-foreground">
+            Fetch is blocked until the target page is verified.
+          </div>
+          {captchaNotice.verify_url && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3"
+              onClick={() => window.electronAPI?.app?.openExternal?.(captchaNotice.verify_url!)}
+            >
+              Open Verification Window
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-base font-medium text-foreground">Fetch Result</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          The Fetch tab now routes through the Discovery API scaffold at <code className="font-mono">{proxyBase}/v1/ext/fetch</code>.
+          The full readability and markdown extraction flow is the next implementation slice.
+        </p>
+      </div>
+      {fetchResult && (
+        <div className="rounded-lg border border-border bg-card p-5 text-sm">
+          {fetchResult.title && <div className="text-base font-medium text-foreground">{fetchResult.title}</div>}
+          {fetchResult.final_url && <div className="mt-2 break-all text-xs text-primary">{fetchResult.final_url}</div>}
+          {fetchResult.fetch_method && <div className="mt-2 text-xs text-muted-foreground">Method: {fetchResult.fetch_method}</div>}
+          {fetchResult.content_type && <div className="text-xs text-muted-foreground">Content-Type: {fetchResult.content_type}</div>}
+          {fetchResult.markdown && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.markdown}</pre>}
+          {!fetchResult.markdown && fetchResult.text && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.text}</pre>}
+          {!fetchResult.markdown && !fetchResult.text && (
+            <div className="mt-4 text-muted-foreground">{fetchResult.message || fetchResult.error || 'No extracted content returned yet.'}</div>
+          )}
+        </div>
       )}
     </div>
   )
+
+  return <Discovery
+    title="Search"
+    description="Discovery workspace for traditional search, model-native AI Search, and webpage fetch through the existing Chat2API proxy."
+    headerAction={(
+      <Button variant="outline" onClick={() => navigator.clipboard.writeText(discoveryApiUrl)}>
+        <Copy className="mr-2 h-4 w-4" />
+        Copy API URL
+      </Button>
+    )}
+    activeTab={tab}
+    onTabChange={setTab}
+    toolbar={toolbar}
+    searchContent={searchContent}
+    aiSearchContent={aiSearchContent}
+    fetchContent={fetchContent}
+  />
 }
 
 export default Search

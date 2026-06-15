@@ -7,6 +7,9 @@ import chatRouter from './chat'
 import modelsRouter from './models'
 import completionsRouter from './completions'
 import searchRouter from './search'
+import discoveryRoutes from '../../../extensions/discovery/main/routes/index.ts'
+
+const additionalRoutes = discoveryRoutes
 
 export {
   chatRouter,
@@ -20,4 +23,5 @@ export default [
   modelsRouter,
   completionsRouter,
   searchRouter,
+  ...additionalRoutes,
 ]

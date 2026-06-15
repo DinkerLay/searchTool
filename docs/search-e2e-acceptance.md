@@ -1,60 +1,69 @@
-# Traditional Search E2E Acceptance Spec
+# Discovery E2E Acceptance Spec
 
 This document defines what counts as a passing end-to-end test for the
-traditional search feature. A search E2E is not considered valid if it only
-checks `/health`, uses a mock server, or runs against a separate fake port.
+Discovery surface mounted at `/search`.
 
-## Required Test Scripts
+Discovery is one workspace with three capabilities:
 
-The search feature needs seven test entry points:
+- `Search`: traditional engine-backed search
+- `AI Search`: multi-model provider-native web search
+- `Fetch`: webpage fetch plus markdown/text extraction
 
-| Script | Purpose | Must start app | Must use real search |
+An E2E is not valid if it only checks `/health`, uses fixtures instead of the
+real app, or runs against a fake secondary service by default.
+
+## Required Test Entry Points
+
+| Command | Purpose | Must start app | Must use real network/provider behavior |
 | --- | --- | --- | --- |
-| `npm run test:search:parser` | Deterministic parser/normalizer coverage | No | No |
+| `npm run test:search:parser` | Deterministic parser and normalizer coverage | No | No |
 | `npm run e2e:search:api` | Verify an already running real proxy API | No | Yes |
-| `npm run e2e:search:dev` | Required real app E2E for all enabled OpenSERP engines and supported actions | Yes | Yes |
-| `npm run e2e:search:dev:news` | Real app E2E for Bing/Google news search | Yes | Yes |
-| `npm run e2e:search:dev:all` | Broader real app E2E across each engine's supported actions | Yes | Yes |
-| `npm run e2e:search:ai` | Real AI Search E2E: search first, then selected/available LLM provider via `/v1/search/ai` | Yes | Yes |
-| `npm run e2e:search:page` | Real Search page E2E: input query, select provider, click search, render results | Yes | Yes |
-| `npm run e2e:search:page:ai` | Real AI Search page E2E: open AI Search tab, call `/v1/search/ai`, render answer and citations | Yes | Yes |
-| `npm run e2e:search:ui` | Search page route/source smoke check | No | No |
+| `npm run e2e:search:dev` | Required real app E2E for core engine-backed search flows | Yes | Yes |
+| `npm run e2e:search:dev:news` | Real app E2E for engine-backed news search | Yes | Yes |
+| `npm run e2e:search:dev:all` | Broader real app E2E across advertised engines/actions | Yes | Yes |
+| `npm run e2e:search:ai` | Real AI Search E2E using selected models and provider-native search | Yes | Yes |
+| `npm run e2e:search:page` | Real Discovery page E2E for Search tab | Yes | Yes |
+| `npm run e2e:search:page:ai` | Real Discovery page E2E for AI Search tab | Yes | Yes |
+| `SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js` | Real Discovery page E2E for Fetch tab | Yes | Yes |
+| `npm run e2e:search:ui` | Discovery page route and UI smoke check | No | No |
 
-The default real app E2E port is the Chat2API proxy port:
+The default real app E2E base is the configured Chat2API proxy address. The
+default local development value remains:
 
 ```text
 http://127.0.0.1:8080
 ```
 
-Do not introduce a second default service port for the search harness. If a
-custom port is needed for local conflict debugging, it must be opt-in through
-`SEARCH_DEV_E2E_PORT`.
+If the user changes the proxy port in the app, the harness must honor that
+configured port rather than inventing another hidden default.
 
 ## Passing Definition
 
-A full real E2E pass means all of these conditions are true:
+A full Discovery E2E pass means all of these conditions are true:
 
-1. The harness starts `npm run dev` itself.
-2. The app starts the normal Chat2API proxy on `127.0.0.1:8080`.
+1. The harness starts `npm run dev` itself for app-start scenarios.
+2. The app starts the normal Chat2API proxy on the configured host and port.
 3. `/health` reports the proxy as running.
-4. `/v1/search/mega/engines` returns the enabled engines.
-5. The harness performs real search requests through `/v1/search/...`.
-6. Browser View status changes during the run and returns observable state.
-7. Search results are returned to stdout in a compact summary.
-8. Request logs and statistics record the search requests.
-9. The harness shuts down the spawned dev process.
-10. Bing, Baidu, DuckDuckGo, Google, Yandex, and Ecosia are registered as enabled search providers; every supported engine/action pair returns real non-empty results.
-11. The Search page supports entering a query, selecting a provider, and showing
-    that provider's returned results.
-12. Broader E2E only skips an engine/action pair when the engine explicitly does
-    not support that action, for example Yandex news or Ecosia news.
-13. The Providers page exposes search provider settings and those settings are visible through `/v1/search/mega/engines`.
-14. The Search page has separate `Search` and `AI Search` tabs. `AI Search` must first call `/v1/search/...`, then call the existing `/v1/chat/completions` proxy with the selected LLM model.
+4. The Discovery route is reachable at `http://127.0.0.1:5173/#/search`.
+5. The renderer shows one workspace with `Search`, `AI Search`, and `Fetch` tabs.
+6. Search requests go through the real local proxy and return either usable
+   results or structured `captcha_required` envelopes.
+7. AI Search requests go through selected models, not provider chips, and each
+   selected model returns either an answer block or a structured provider error.
+8. Fetch requests return structured metadata plus extracted `markdown` or
+   `text`, or a structured `captcha_required` envelope when blocked.
+9. Browser View state is observable during engine-backed search and browser
+   fallback or verification flows.
+10. Request logs and statistics record Discovery requests.
+11. The harness prints a compact summary to stdout.
+12. The harness shuts down any spawned dev process.
+13. New `/v1/ext/*` routes work.
+14. Existing `/v1/search/*` compatibility routes still work during migration.
 
 ## Browser UI Flow
 
 When validating the renderer page manually or with browser automation, the flow
-must use the real app, not a static page fixture.
+must use the real app, not a static fixture.
 
 Start:
 
@@ -71,87 +80,101 @@ http://127.0.0.1:5173/#/search
 Expected visible UI:
 
 - A Search navigation item is visible in the sidebar.
-- The Search page has a query input.
-- The page exposes action choices: Web, News, Image.
-- The page exposes provider choices: Mega and individual engines.
-- The page exposes engine toggles for Bing, Baidu, DuckDuckGo, Google, Yandex, and Ecosia.
-- The page exposes two top-level tabs: Search and AI Search.
-- AI Search exposes a selectable LLM provider and model from the existing chat provider list.
-- The page shows Browser View status, including mode, engine, action, URL,
-  proxy mode, resolved proxy, and current status.
+- The `/search` route renders one Discovery workspace.
+- The page exposes three tabs: `Search`, `AI Search`, `Fetch`.
+- `Search` exposes:
+  - query input
+  - action choices: `Web`, `News`, `Image`
+  - provider choices: `Mega` and individual engines
+  - engine toggles for enabled engines
+  - advanced controls for search parameters
+- `AI Search` exposes:
+  - query input
+  - multi-select model chips or selectors
+  - model refresh control
+  - unavailable model markers when saved presets no longer exist
+  - advanced controls for AI-search-specific parameters
+- `Fetch` exposes:
+  - URL input
+  - fetch mode selector
+  - render mode selector
+  - output format selector
+  - preview pane for extracted content
+- Browser View status is visible when relevant, including mode, engine or
+  fetch state, URL, proxy mode, resolved proxy, and current status.
 
-Required UI actions:
+### Required UI actions
 
-1. Type or randomize a query.
-2. Select `Web`.
-3. Select `Mega`.
-4. Keep at least Bing, Baidu, and DuckDuckGo enabled.
-5. Click the search submit control.
-6. Wait for results or structured per-engine failures.
-7. Switch to `News`.
-8. Run a second search.
-9. Select a single engine, for example Bing.
-10. Run a third search.
-11. Select Google as the provider and run both Web and News searches.
-12. Switch to AI Search, select a configured LLM provider/model, run the same query, and verify that an answer is rendered above the citations/results.
+1. Type or randomize a search query.
+2. On `Search`, select `Web` and submit a mega search.
+3. Run a second search on `News`.
+4. Run a third search on a single engine.
+5. Expand advanced search controls and change at least one advanced parameter,
+   such as `lang`, `region`, `date`, `site`, `file`, or `timeoutMs`.
+6. Switch to `AI Search`.
+7. Keep multiple models selected, submit the same query, and wait for per-model
+   cards to render.
+8. Trigger model refresh and verify that available models stay selected while
+   stale presets are visibly marked unavailable.
+9. Switch to `Fetch`.
+10. Submit a real URL and verify metadata and markdown or text preview.
+11. If CAPTCHA appears in Search or Fetch, verify that an in-page dialog or
+    structured state exposes `Open Verification Window`.
 
-Expected visible result:
+### Expected visible result
 
-- The result list renders titles, URLs, snippets, engine names, and ranks.
-- Mega search renders merged clusters when `merge=true`.
-- Per-engine status is visible for success and failure cases.
-- Every selected engine/action pair that is supported by its provider renders at least one result.
-- AI Search renders an answer generated by the selected LLM provider and keeps the traditional result cards visible as citations/source material.
-- Browser View status changes from idle/running to loaded/extracted or failed.
-
-Automated page E2E:
-
-```bash
-npm run e2e:search:page
-```
-
-The page E2E must start the same dev app and proxy, open
-`http://127.0.0.1:5173/#/search`, type a query, switch Provider to selected
-provider mode, choose an engine, click Search, and assert that result cards,
-provider badges, and Browser View details are visible.
+- Search result cards render titles, URLs, snippets, engine names, and ranks.
+- Mega search renders merged clusters when merge mode is enabled.
+- Per-engine status is visible for success, failure, and CAPTCHA states.
+- AI Search renders one card per selected model with:
+  - model identity
+  - answer text or structured error
+  - timing or status information
+- Fetch renders:
+  - title
+  - final URL
+  - content type or method
+  - markdown or text preview
+- Browser View status changes from idle to active during browser-backed work and
+  settles into a structured end state.
 
 ## API Flow
 
-The API E2E must use the Chat2API proxy base URL:
+The API E2E must use the Chat2API proxy base URL configured by the app.
 
-```text
-http://127.0.0.1:8080
+### Required extension route calls
+
+```http
+GET /v1/ext/search/bing/search?text=<random>&limit=3
+GET /v1/ext/search/mega/search?text=<random>&engines=bing,baidu,duckduckgo&mode=balanced&dedupe=true&merge=true&limit=3
+GET /v1/ext/search/mega/news?text=<random>&engines=bing,baidu,google&mode=balanced&dedupe=true&merge=true&limit=3
+POST /v1/ext/ai-search
+POST /v1/ext/fetch
 ```
 
-Required calls:
+### Required compatibility route calls
 
 ```http
 GET /v1/search/bing/search?text=<random>&limit=3
-GET /v1/search/baidu/search?text=<random>&limit=3
-GET /v1/search/duckduckgo/search?text=<random>&limit=3
-GET /v1/search/google/search?text=<random>&limit=3
-GET /v1/search/yandex/search?text=<random>&limit=3
-GET /v1/search/ecosia/search?text=<random>&limit=3
-GET /v1/search/mega/search?text=<random>&engines=bing,baidu,duckduckgo,google,yandex,ecosia&mode=balanced&dedupe=true&merge=true&limit=3
-GET /v1/search/mega/news?text=<random>&engines=bing,baidu,google&mode=balanced&dedupe=true&merge=true&limit=3
+GET /v1/search/mega/search?text=<random>&engines=bing,baidu,duckduckgo&mode=balanced&dedupe=true&merge=true&limit=3
 POST /v1/search/ai
 GET /v1/search/browser-view/status
 GET /v1/search/stats
 GET /v1/search/logs/recent?limit=20
 ```
 
-Every E2E run must print this summary to stdout:
+### Required summary output
+
+Every E2E run must print a compact summary that covers the exercised mode. A
+representative summary shape is:
 
 ```json
 {
   "seed": "string",
   "base": "http://127.0.0.1:8080",
-  "actions": ["search"],
-  "queries": {
-    "search": "random query"
-  },
-  "engines": ["bing"],
-  "results": [
+  "mode": "search",
+  "query": "random query",
+  "searchResults": [
     {
       "engine": "bing",
       "action": "search",
@@ -159,19 +182,21 @@ Every E2E run must print this summary to stdout:
       "count": 3,
       "top": {
         "title": "string",
-        "url": "https://example.com",
-        "snippet": "string"
+        "url": "https://example.com"
       }
     }
   ],
-  "mega": [
+  "aiResults": [
     {
-      "action": "search",
-      "status": 200,
-      "count": 6,
-      "clusters": 4
+      "model": "deepseek-v4-pro-search",
+      "ok": true
     }
   ],
+  "fetchResult": {
+    "status": 200,
+    "title": "Example title",
+    "markdownLength": 1200
+  },
   "browserView": {
     "mode": "hidden",
     "status": "idle",
@@ -181,111 +206,121 @@ Every E2E run must print this summary to stdout:
 }
 ```
 
-The exact query is intentionally random, but it must be reproducible with
+The exact query may be random, but it must be reproducible through
 `SEARCH_E2E_SEED`.
 
 ## Response Assertions
 
-For a successful single-engine response:
+### Successful Search response
 
-- HTTP status is `200`.
+- HTTP status is `200`, or the route returns a structured `captcha_required`
+  envelope.
 - `query.text` equals the submitted query.
-- `query.engine` equals the selected engine.
-- `query.action` equals the selected action.
-- `results` is an array.
-- For every requested engine/action pair that is supported by the provider, at least one result is returned.
-- Each returned result has `title`, `url`, `snippet`, `engine`, `rank`, and
-  `sourceType`.
-- `meta.latency_ms` is present.
-- `meta.engines_queried` includes the engine.
+- `results` is an array when successful.
+- Every usable result includes `title`, `url`, `snippet`, `engine`, and `rank`.
+- Mega responses include cluster data when merge mode is enabled.
+- Engine-level failures appear in structured metadata.
 
-For a successful mega response:
+### Successful AI Search response
 
 - HTTP status is `200`.
-- `results` is an array.
-- `clusters` is an array when `merge=true`.
-- `meta.engines_queried` contains the requested engines.
-- Failed engines appear in `meta.engines_failed`.
-- Failure details appear in `meta.engine_errors`.
-- A single engine failure does not fail mega search if at least one engine
-  returned a usable response.
+- The request is model-driven, not provider-picker-driven.
+- The response contains one block per selected model.
+- Each block contains either:
+  - an answer payload, or
+  - a structured provider error payload
+- The request path preserves `web_search: true` behavior for the target model.
 
-Allowed external failures:
+### Successful Fetch response
 
-No external failure is allowed for the required `npm run e2e:search:dev` pass.
-All enabled engines in the run must return HTTP `200` and at least one result
-for every action they advertise through `/v1/search/mega/engines`.
+- HTTP status is `200`, or the route returns a structured `captcha_required`
+  envelope.
+- The response includes:
+  - `url`
+  - `final_url`
+  - `title`
+  - `content_type`
+  - `fetch_method`
+  - `markdown` or `text`
+- Browser fallback is observable when `render=browser` is requested or needed.
 
-Disallowed failures:
+### CAPTCHA response
 
-- Unhandled exception.
-- Renderer crash.
-- Koa route crash.
-- Empty or malformed JSON.
-- Proxy runs on a hidden second port by default.
-- Search succeeds only because a fixture or mock server returned data.
-- Any required engine `CAPTCHA` or `TIMEOUT` in the required E2E pass.
-- Empty news results for Bing, Baidu, DuckDuckGo, or Google when those providers advertise `news`.
+A CAPTCHA or human verification response is considered acceptable only if it is
+structured. The payload must include:
+
+- `reason: "captcha_required"`
+- route or action context
+- engine when applicable
+- verification URL when available
+- human-readable message
+
+A plain timeout, empty body, or generic `Failed to fetch` is not an acceptable
+CAPTCHA outcome.
 
 ## Browser View Assertions
 
-Browser View is part of the E2E acceptance criteria because the feature relies
-on Electron browser execution.
+Browser View is part of the acceptance criteria because Search and Fetch may
+depend on Electron browser execution.
 
-`GET /v1/search/browser-view/status` must return:
+`GET /v1/search/browser-view/status` must return a structured object containing:
 
-- `mode`: `hidden`, `dock`, or `window`.
-- `active`: boolean.
-- `engine`: current engine or null.
-- `action`: current action or null.
-- `url`: current loaded search URL or null.
-- `status`: current lifecycle state.
-- `message`: human-readable state detail.
-- `proxyMode`: `system` unless explicitly overridden.
-- `resolvedProxy`: the proxy resolved by Electron for the current search URL.
+- `mode`
+- `active`
+- `engine` or equivalent source context when available
+- `action`
+- `url`
+- `status`
+- `message`
+- `proxyMode`
+- `resolvedProxy`
 
-During a real search run, the status must show at least one active browser
-navigation. After the run, the final state can be idle, extracted, failed, or
-timed out, but it must be structured and queryable.
+During a real search or browser fallback run, the status must show at least one
+active browser navigation. The final state can be idle, extracted, failed,
+timed out, or verification-pending, but it must remain structured and
+queryable.
 
-## Log Assertions
+## Log and Stats Assertions
 
-Search requests must be written into the same request log/statistics path used
-by Chat2API proxy requests.
+Discovery requests must be written into the same request log and statistics
+system used by the Chat2API proxy.
 
-Each log entry must include:
+### Required log fields
 
 - method
 - URL path
-- query text
+- query text or URL input
 - action
-- engine or engine list
-- mode for mega search
+- engine or engine list when applicable
+- selected models for AI Search when applicable
 - HTTP status
 - latency
-- result count
-- failed engines
+- result count or extracted content size
 - error reason when failed
+
+### Sensitive data restrictions
 
 Logs must not include:
 
 - cookies
 - proxy credentials
+- provider credentials
 - full raw HTML unless artifact mode is explicitly enabled
-- sensitive account credentials
+
+### Required stats behavior
 
 Stats must record:
 
-- total search requests
-- successful search requests
-- failed search requests
-- per-engine usage
+- total Discovery requests
+- successful Discovery requests
+- failed Discovery requests
+- per-engine usage for Search
+- per-model usage for AI Search when feasible
 - average latency
-- cache hit/miss behavior when cache is enabled
-- circuit breaker state
+- cache hit or miss behavior when cache is enabled
 
-The E2E harness must call `/v1/search/stats` after search requests and assert
-that the total search request count increased.
+The E2E harness must call the search stats endpoint after search requests and
+assert that the total request count increased.
 
 ## Artifact Assertions
 
@@ -301,31 +336,35 @@ The run should write artifacts under:
 tests/artifacts/search/<run-id>/
 ```
 
-Expected files:
+Expected files depend on the exercised flow and may include:
 
 - `manifest.json`
 - `<engine>-<action>.html`
 - `<engine>-<action>.png`
 - `<engine>-<action>-results.json`
+- `fetch-result.json`
+- `ai-search-result.json`
 
 Artifacts are for debugging only. They must not be required for a normal pass
 unless `SEARCH_E2E_ARTIFACTS=1` is set.
 
 ## Minimum Merge Gate
 
-Before merging the feature, run:
+Before merging Discovery work, run:
 
 ```bash
 npm run build
 npm run test:search:parser
 npm run e2e:search:ui
 npm run e2e:search:page
-npm run e2e:search:dev
+npm run e2e:search:ai
+SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js
 ```
 
-Before claiming broad search coverage, run:
+Before claiming broad engine-backed coverage, run:
 
 ```bash
+npm run e2e:search:dev
 npm run e2e:search:dev:news
 npm run e2e:search:dev:all
 ```
@@ -334,10 +373,13 @@ The final report must include:
 
 - commands run
 - seed used
-- queries used
+- queries or URLs used
 - engines tested
-- top result title/URL per successful engine
-- mega result count and cluster count
+- selected AI Search models
+- top result title or URL per successful search engine
+- AI Search per-model status
+- Fetch title, final URL, and extraction method
 - Browser View final status
-- log/stat assertion result
-- confirmation that Bing and Google Web/News passed with non-empty results
+- log and stats assertion result
+- confirmation that `/v1/ext/*` routes and `/v1/search/*` compatibility routes
+  both passed

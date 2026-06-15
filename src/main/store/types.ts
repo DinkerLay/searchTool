@@ -6,6 +6,11 @@
 import type { ProviderStatus } from '../../shared/types'
 import type { LegacyToolPromptConfig, ToolCallingConfig } from '../../shared/toolCalling.ts'
 import { DEFAULT_TOOL_CALLING_CONFIG } from '../../shared/toolCalling.ts'
+import type { DiscoveryConfig } from '../../extensions/discovery/shared/types.ts'
+import {
+  DEFAULT_DISCOVERY_CONFIG,
+  normalizeDiscoveryConfig,
+} from '../../extensions/discovery/shared/types.ts'
 
 /**
  * Account Status Enum
@@ -237,6 +242,8 @@ export interface AppConfig {
   managementApi: ManagementApiConfig
   /** Context management configuration */
   contextManagement: ContextManagementConfig
+  /** Discovery workspace configuration */
+  discovery: DiscoveryConfig
 }
 
 /**
@@ -833,7 +840,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   toolPromptConfig: undefined,
   managementApi: DEFAULT_MANAGEMENT_API_CONFIG,
   contextManagement: DEFAULT_CONTEXT_MANAGEMENT_CONFIG,
+  discovery: DEFAULT_DISCOVERY_CONFIG,
 }
+
+export { DEFAULT_DISCOVERY_CONFIG, normalizeDiscoveryConfig }
 
 /**
  * Built-in Provider Configuration

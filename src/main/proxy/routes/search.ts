@@ -10,6 +10,7 @@ import { loadBalancer } from '../loadbalancer'
 import { requestForwarder } from '../forwarder'
 import { ChatCompletionRequest, ProxyContext } from '../types'
 import { proxyStatusManager } from '../status'
+import { buildCaptchaEnvelope } from '../../../extensions/discovery/shared/captcha.ts'
 
 const router = new Router({ prefix: '/v1/search' })
 
@@ -117,6 +118,17 @@ function writeSearchError(ctx: Context, error: unknown): void {
   const searchError = error instanceof SearchError
     ? error
     : new SearchError(SearchErrorReason.EngineUnavailable, error instanceof Error ? error.message : String(error), 500)
+  if (searchError.reason === SearchErrorReason.Captcha) {
+    const browserView = browserViewManager.getSnapshot()
+    ctx.status = searchError.status
+    ctx.body = buildCaptchaEnvelope({
+      engine: String(ctx.params.engine || browserView.engine || ''),
+      action: String(ctx.params.action || browserView.action || ''),
+      verifyUrl: browserView.url,
+      message: searchError.message,
+    })
+    return
+  }
   ctx.status = searchError.status
   ctx.body = {
     error: searchError.status === 400 ? 'bad_request' : searchError.status === 404 ? 'not_found' : 'service_unavailable',
@@ -370,7 +382,7 @@ function normalizeAiSearchTargets(body: Record<string, any>): Array<{ providerId
     .filter(target => target.model)
 }
 
-router.get('/mega/engines', async (ctx) => {
+export async function handleSearchMegaEngines(ctx: Context): Promise<void> {
   const providers = getSearchProviders()
   ctx.body = {
     engines: searchGateway.listEngines().map(engine => {
@@ -383,25 +395,25 @@ router.get('/mega/engines', async (ctx) => {
       }
     }),
   }
-})
+}
 
-router.get('/stats', async (ctx) => {
+export async function handleSearchStats(ctx: Context): Promise<void> {
   ctx.body = searchGateway.stats()
-})
+}
 
-router.get('/stats/cache', async (ctx) => {
+export async function handleSearchCacheStats(ctx: Context): Promise<void> {
   ctx.body = searchGateway.stats().cache
-})
+}
 
-router.get('/stats/circuit-breakers', async (ctx) => {
+export async function handleSearchCircuitBreakers(ctx: Context): Promise<void> {
   ctx.body = searchGateway.stats().circuit_breakers
-})
+}
 
-router.get('/browser-view/status', async (ctx) => {
+export async function handleSearchBrowserViewStatus(ctx: Context): Promise<void> {
   ctx.body = browserViewManager.getSnapshot()
-})
+}
 
-router.get('/logs/recent', async (ctx) => {
+export async function handleSearchRecentLogs(ctx: Context): Promise<void> {
   const limit = Math.min(Math.max(Number(ctx.query.limit || 20), 1), 100)
   const allSearchLogs = storeManager.getRequestLogs().filter(log => log.url?.startsWith('/v1/search'))
   const logs = allSearchLogs
@@ -424,9 +436,9 @@ router.get('/logs/recent', async (ctx) => {
     total: allSearchLogs.length,
     logs,
   }
-})
+}
 
-router.get('/mega/:action', async (ctx) => {
+export async function handleMegaSearchRoute(ctx: Context): Promise<void> {
   const startedAt = Date.now()
   let query: SearchQuery | undefined
   try {
@@ -460,9 +472,9 @@ router.get('/mega/:action', async (ctx) => {
       query,
     })
   }
-})
+}
 
-router.post('/ai', async (ctx) => {
+export async function handleAiSearchRoute(ctx: Context): Promise<void> {
   const startedAt = Date.now()
   const body = (ctx.request.body || {}) as Record<string, any>
   let query: SearchQuery | undefined
@@ -548,9 +560,9 @@ router.post('/ai', async (ctx) => {
       query,
     })
   }
-})
+}
 
-router.get('/:engine/:action', async (ctx) => {
+export async function handleEngineSearchRoute(ctx: Context): Promise<void> {
   const startedAt = Date.now()
   let query: SearchQuery | undefined
   try {
@@ -587,9 +599,9 @@ router.get('/:engine/:action', async (ctx) => {
       query,
     })
   }
-})
+}
 
-router.post('/', async (ctx) => {
+export async function handleSearchPostRoute(ctx: Context): Promise<void> {
   const startedAt = Date.now()
   const body = (ctx.request.body || {}) as Record<string, any>
   let query: SearchQuery | undefined
@@ -635,6 +647,17 @@ router.post('/', async (ctx) => {
       query,
     })
   }
-})
+}
+
+router.get('/mega/engines', handleSearchMegaEngines)
+router.get('/stats', handleSearchStats)
+router.get('/stats/cache', handleSearchCacheStats)
+router.get('/stats/circuit-breakers', handleSearchCircuitBreakers)
+router.get('/browser-view/status', handleSearchBrowserViewStatus)
+router.get('/logs/recent', handleSearchRecentLogs)
+router.get('/mega/:action', handleMegaSearchRoute)
+router.post('/ai', handleAiSearchRoute)
+router.get('/:engine/:action', handleEngineSearchRoute)
+router.post('/', handleSearchPostRoute)
 
 export default router

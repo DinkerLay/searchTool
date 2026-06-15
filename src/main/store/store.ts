@@ -34,6 +34,7 @@ import {
   DEFAULT_REQUEST_LOG_CONFIG,
   createDefaultModelMappings,
   normalizeModelMappingsWithDefaults,
+  normalizeDiscoveryConfig,
   sanitizeDeepSeekModelOverrides,
 } from './types'
 import { BUILTIN_PROMPTS } from '../data/builtin-prompts'
@@ -255,6 +256,7 @@ class StoreManager {
         rawConfig.requestLogConfig || DEFAULT_REQUEST_LOG_CONFIG,
       ),
       toolCallingConfig: normalizeToolCallingConfig(rawToolCallingConfig),
+      discovery: normalizeDiscoveryConfig(rawConfig.discovery),
       toolPromptConfig: undefined,
     }
   }
