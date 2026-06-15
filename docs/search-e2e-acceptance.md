@@ -24,7 +24,7 @@ real app, or runs against a fake secondary service by default.
 | `npm run e2e:search:ai` | Real AI Search E2E using selected models and provider-native search | Yes | Yes |
 | `npm run e2e:search:page` | Real Discovery page E2E for Search tab | Yes | Yes |
 | `npm run e2e:search:page:ai` | Real Discovery page E2E for AI Search tab | Yes | Yes |
-| `SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js` | Real Discovery page E2E for Fetch tab | Yes | Yes |
+| `npm run e2e:search:page:fetch` | Real Discovery page E2E for Fetch tab | Yes | Yes |
 | `npm run e2e:search:ui` | Discovery page route and UI smoke check | No | No |
 
 The default real app E2E base is the configured Chat2API proxy address. The
@@ -358,7 +358,7 @@ npm run test:search:parser
 npm run e2e:search:ui
 npm run e2e:search:page
 npm run e2e:search:ai
-SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js
+npm run e2e:search:page:fetch
 ```
 
 Before claiming broad engine-backed coverage, run:

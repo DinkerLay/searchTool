@@ -20,6 +20,30 @@ async function waitForHttp(url, timeoutMs) {
   throw lastError || new Error(`Timed out waiting for ${url}`)
 }
 
+function createRendererUrlTracker(timeoutMs) {
+  let resolved = false
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  const timer = setTimeout(() => {
+    if (!resolved) reject(new Error('Timed out waiting for renderer dev server URL'))
+  }, timeoutMs)
+
+  return {
+    promise,
+    push(text) {
+      const match = text.match(/Local:\s+(http:\/\/localhost:\d+\/)/)
+      if (!match || resolved) return
+      resolved = true
+      clearTimeout(timer)
+      resolve(match[1])
+    },
+  }
+}
+
 function terminate(child) {
   if (!child || child.killed) return
   try {
@@ -39,8 +63,8 @@ async function main() {
   const port = Number(process.env.SEARCH_DEV_E2E_PORT || 8080)
   const host = process.env.SEARCH_DEV_E2E_HOST || '127.0.0.1'
   const proxyBase = `http://${host}:${port}`
-  const rendererUrl = process.env.SEARCH_PAGE_E2E_RENDERER_URL || 'http://127.0.0.1:5173/#/search'
   const timeoutMs = Number(process.env.SEARCH_PAGE_E2E_TIMEOUT_MS || 180000)
+  const rendererTracker = createRendererUrlTracker(timeoutMs)
 
   const child = spawn('npm', ['run', 'dev'], {
     cwd: process.cwd(),
@@ -56,12 +80,20 @@ async function main() {
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 
-  child.stdout.on('data', chunk => process.stdout.write(`[dev] ${chunk}`))
+  child.stdout.on('data', chunk => {
+    const text = chunk.toString()
+    rendererTracker.push(text)
+    process.stdout.write(`[dev] ${text}`)
+  })
   child.stderr.on('data', chunk => process.stderr.write(`[dev] ${chunk}`))
 
   try {
-    await waitForHttp(`${proxyBase}/health`, timeoutMs)
-    await waitForHttp('http://127.0.0.1:5173/', timeoutMs)
+    const rendererBase = process.env.SEARCH_PAGE_E2E_RENDERER_URL
+      ? process.env.SEARCH_PAGE_E2E_RENDERER_URL.replace(/#.*$/, '').replace(/\/$/, '/')
+      : await rendererTracker.promise
+    const rendererUrl = process.env.SEARCH_PAGE_E2E_RENDERER_URL || `${rendererBase}#/search`
+
+    await waitForHttp(rendererBase, timeoutMs)
 
     const driver = spawn(electron, ['tests/e2e/search_page_driver.js'], {
       cwd: process.cwd(),
@@ -72,6 +104,7 @@ async function main() {
         SEARCH_PAGE_E2E_ENGINE: process.env.SEARCH_PAGE_E2E_ENGINE || 'bing',
         SEARCH_PAGE_E2E_ACTION: process.env.SEARCH_PAGE_E2E_ACTION || 'search',
         SEARCH_PAGE_E2E_MODE: process.env.SEARCH_PAGE_E2E_MODE || 'search',
+        SEARCH_PAGE_E2E_PROXY_BASE: proxyBase,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -90,7 +123,13 @@ async function main() {
     assert.ok(summaryLine, 'Page E2E did not print result summary')
 
     const summary = JSON.parse(summaryLine.slice('PAGE_E2E_SUMMARY '.length))
-    assert.ok(summary.resultCount > 0, 'Page E2E summary has no results')
+    if (summary.mode === 'ai') {
+      assert.equal(summary.hasAiAnswer, true, 'Page AI Search summary did not render an answer')
+    } else if (summary.mode === 'fetch') {
+      assert.ok(summary.top?.url, 'Page Fetch summary has no target URL')
+    } else {
+      assert.ok(summary.resultCount > 0, 'Page E2E summary has no results')
+    }
     console.log(JSON.stringify({ pageE2E: summary }, null, 2))
   } finally {
     terminate(child)

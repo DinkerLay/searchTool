@@ -28,6 +28,7 @@
     "e2e:search:ai": "node tests/e2e/search_ai_e2e.js",
     "e2e:search:page": "node tests/e2e/search_page_e2e.js",
     "e2e:search:page:ai": "SEARCH_PAGE_E2E_MODE=ai SEARCH_PAGE_E2E_QUERY='TypeScript decorators' SEARCH_PAGE_E2E_ENGINE=duckduckgo SEARCH_PAGE_E2E_ACTION=search node tests/e2e/search_page_e2e.js",
+    "e2e:search:page:fetch": "SEARCH_PAGE_E2E_MODE=fetch SEARCH_PAGE_E2E_FETCH_URL='https://www.electronjs.org/docs/latest/api/browser-window' node tests/e2e/search_page_e2e.js",
     "e2e:search:ui": "node tests/e2e/search_ui_e2e.js",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win --x64",

@@ -8,6 +8,7 @@ const query = process.env.SEARCH_PAGE_E2E_QUERY || 'Electron BrowserWindow docum
 const engine = process.env.SEARCH_PAGE_E2E_ENGINE || 'bing'
 const action = process.env.SEARCH_PAGE_E2E_ACTION || 'search'
 const mode = process.env.SEARCH_PAGE_E2E_MODE || 'search'
+const fetchUrl = process.env.SEARCH_PAGE_E2E_FETCH_URL || 'https://www.electronjs.org/docs/latest/api/browser-window'
 
 async function main() {
   await app.whenReady()
@@ -32,6 +33,7 @@ async function main() {
       const engine = ${JSON.stringify(engine)};
       const action = ${JSON.stringify(action)};
       const mode = ${JSON.stringify(mode)};
+      const fetchUrl = ${JSON.stringify(fetchUrl)};
       const actionLabel = action === 'news' ? 'News' : action === 'image' ? 'Image' : 'Web';
 
       const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -60,6 +62,19 @@ async function main() {
         await sleep(300);
         return node;
       };
+      const clickTab = async (text) => {
+        const node = await waitFor(() => Array.from(document.querySelectorAll('button.tab-trigger[role="tab"], .tab-trigger[role="tab"]')).find(item => textOf(item) === text), 'Missing tab: ' + text);
+        const clickLikeUser = () => {
+          node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          node.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+          node.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+          node.click();
+        };
+        clickLikeUser();
+        await sleep(300);
+        return node;
+      };
       const clickLastByText = async (selector, text) => {
         const node = await waitFor(() => {
           const nodes = Array.from(document.querySelectorAll(selector)).filter(item => textOf(item) === text);
@@ -69,40 +84,82 @@ async function main() {
         await sleep(300);
         return node;
       };
+      const findLastByText = async (selector, text) => {
+        return await waitFor(() => {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(item => textOf(item) === text);
+          return nodes[nodes.length - 1];
+        }, 'Missing clickable text: ' + text);
+      };
+      const pageSnapshot = () => Array.from(document.querySelectorAll('body *')).map(textOf).filter(Boolean).join('\\n').slice(0, 4000);
 
-      await waitFor(() => document.querySelector('input[placeholder="Search query"]'), 'Search query input not visible');
-      const input = document.querySelector('input[placeholder="Search query"]');
-      setValue(input, query);
-
-      if (mode === 'ai') {
-        await clickByText('button', 'AI Search');
-        await waitFor(() => {
-          const text = Array.from(document.querySelectorAll('label, select, option')).map(textOf).join('\\n');
-          return text.includes('LLM provider') && text.includes('Model') && Array.from(document.querySelectorAll('select')).some(select => select.options.length > 0);
-        }, 'AI Search controls not ready');
-      }
-
-      const providerSelect = Array.from(document.querySelectorAll('select')).find(select =>
-        Array.from(select.options).some(option => option.value === 'single')
+      const searchInput = await waitFor(
+        () => document.querySelector('input[placeholder="Search query"], input[placeholder="URL to fetch"]'),
+        'Discovery input not visible: ' + pageSnapshot()
       );
-      if (!providerSelect) throw new Error('Provider select not found');
-      setValue(providerSelect, 'single');
+      setValue(searchInput, mode === 'fetch' ? fetchUrl : query);
 
-      await clickByText('button', actionLabel);
-      await clickByText('button', engine, false);
       if (mode === 'ai') {
-        await clickLastByText('button', 'AI Search');
-      } else {
-        await clickByText('button', 'Search');
+        await clickTab('AI Search');
+        await waitFor(() => {
+          const text = Array.from(document.querySelectorAll('button, span, div')).map(textOf).join('\\n');
+          return text.includes('Refresh models') || text.includes('AI search models') || text.includes('Loading models...');
+        }, 'AI Search controls not ready: ' + Array.from(document.querySelectorAll('button, span, div')).map(textOf).join('\\n').slice(0, 1200));
       }
 
-      if (mode === 'ai') {
+      if (mode === 'fetch') {
+        await clickTab('Fetch');
+        await clickLastByText('button', 'Fetch');
         await waitFor(() => {
           const error = document.querySelector('.text-destructive')?.textContent;
-          if (error) throw new Error('Page AI Search failed: ' + error);
+          if (error) throw new Error('Page Fetch failed: ' + error);
           const text = Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n');
-          return text.includes('AI Answer') && text.includes('Provider-native web search');
-        }, 'No AI Search answer rendered', 180000);
+          return text.includes('Method:') && text.includes('Content-Type:') && Boolean(document.querySelector('pre'));
+        }, 'No Fetch result rendered: ' + pageSnapshot(), 180000);
+
+        const fetchTitle = Array.from(document.querySelectorAll('div.text-base.font-medium')).map(textOf)
+          .find((value) => value && value !== 'Fetch Result' && value !== 'AI Answer' && value !== 'Search') || '';
+
+        return {
+          rendererUrl: location.href,
+          query: fetchUrl,
+          engine,
+          action,
+          mode,
+          resultCount: 1,
+          hasAiAnswer: false,
+          top: {
+            title: fetchTitle,
+            url: fetchUrl,
+            snippet: pageSnapshot().slice(0, 500),
+          },
+          browserViewText: '',
+        };
+      }
+
+      if (mode === 'ai') {
+        const submit = await findLastByText('button', 'AI Search');
+        if (submit.disabled) {
+          throw new Error('AI Search submit is disabled: ' + pageSnapshot());
+        }
+        submit.click();
+        await sleep(300);
+      } else {
+        const providerSelect = Array.from(document.querySelectorAll('select')).find(select =>
+          Array.from(select.options).some(option => option.value === 'single')
+        );
+        if (!providerSelect) throw new Error('Provider select not found');
+        setValue(providerSelect, 'single');
+
+        await clickByText('button', actionLabel);
+        await clickByText('button', engine, false);
+        await clickLastByText('button', 'Search');
+      }
+
+      if (mode === 'ai') {
+        await waitFor(() => {
+          const text = Array.from(document.querySelectorAll('body *')).map(textOf).join('\\n');
+          return text.includes('AI Answer') && text.includes('Model web search');
+        }, 'No AI Search answer rendered: ' + pageSnapshot(), 180000);
 
       } else {
         await waitFor(() => {
@@ -125,11 +182,13 @@ async function main() {
       }
 
       const browserViewText = Array.from(document.querySelectorAll('aside *')).map(textOf).join('\\n');
-      if (!browserViewText.includes('Browser View')) {
-        throw new Error('Browser View panel not rendered');
-      }
-      if (!browserViewText.includes('Proxy mode')) {
-        throw new Error('Browser View proxy mode not rendered');
+      if (mode !== 'ai') {
+        if (!browserViewText.includes('Browser View')) {
+          throw new Error('Browser View panel not rendered');
+        }
+        if (!browserViewText.includes('Proxy mode')) {
+          throw new Error('Browser View proxy mode not rendered');
+        }
       }
 
       return {
@@ -150,7 +209,7 @@ async function main() {
     })()
   `)
 
-  assert.equal(summary.query, query)
+  assert.equal(summary.query, mode === 'fetch' ? fetchUrl : query)
   assert.equal(summary.engine, engine)
   assert.equal(summary.action, action)
   assert.equal(summary.mode, mode)

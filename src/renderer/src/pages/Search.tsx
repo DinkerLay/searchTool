@@ -12,9 +12,15 @@ type SearchMode = 'fast' | 'any' | 'balanced'
 type Engine = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
 type FetchResponse = {
   title?: string
+  site_name?: string
+  published_at?: string
+  byline?: string
+  excerpt?: string
   final_url?: string
   markdown?: string
   text?: string
+  html?: string
+  links?: Array<{ text: string; url: string }>
   content_type?: string
   fetch_method?: string
   error?: string
@@ -151,9 +157,16 @@ export function Search() {
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [selectedAiModels, setSelectedAiModels] = useState<string[]>([])
   const [unavailableAiModels, setUnavailableAiModels] = useState<string[]>([])
+  const [modelsLoading, setModelsLoading] = useState(false)
   const [fetchLoading, setFetchLoading] = useState(false)
   const [fetchResult, setFetchResult] = useState<FetchResponse | null>(null)
   const [captchaNotice, setCaptchaNotice] = useState<CaptchaNotice | null>(null)
+  const [fetchMode, setFetchMode] = useState<'readable' | 'full'>('readable')
+  const [fetchFormat, setFetchFormat] = useState<'markdown' | 'text' | 'html'>('markdown')
+  const [fetchRender, setFetchRender] = useState<'auto' | 'http' | 'browser'>('auto')
+  const [fetchMaxChars, setFetchMaxChars] = useState(12000)
+  const [fetchIncludeLinks, setFetchIncludeLinks] = useState(true)
+  const [fetchIncludeImages, setFetchIncludeImages] = useState(false)
   const [lang, setLang] = useState('')
   const [region, setRegion] = useState('')
   const [dateWindow, setDateWindow] = useState('')
@@ -173,23 +186,29 @@ export function Search() {
   }
 
   const refreshAvailableModels = async (requestedModels?: string[]) => {
-    const providerModels = await window.electronAPI?.providers?.getAll?.()
-      .then((providers: any[]) => {
-        const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
-        return Array.from(new Set(enabledChatProviders.flatMap(provider => provider.supportedModels || [])))
-      })
-      .catch(() => [])
+    setModelsLoading(true)
+    try {
+      const providerGetter = window.electronAPI?.providers?.getAll
+      const providers = providerGetter ? await providerGetter() : []
+      const enabledChatProviders = providers.filter(provider => provider.enabled && (provider.capabilities?.includes('chat') || !provider.capabilities))
+      const providerModels = Array.from(new Set(enabledChatProviders.flatMap(provider => provider.supportedModels || [])))
 
-    if (providerModels.length > 0) {
-      applyModelSelection(providerModels, requestedModels)
-      return
+      if (providerModels.length > 0) {
+        applyModelSelection(providerModels, requestedModels)
+        return
+      }
+
+      if (!proxyReady) {
+        return
+      }
+
+      const response = await fetch(`${proxyBase}/v1/models`)
+      const data = await response.json()
+      const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
+      applyModelSelection(models, requestedModels)
+    } finally {
+      setModelsLoading(false)
     }
-
-    if (!proxyReady) return
-    const response = await fetch(`${proxyBase}/v1/models`)
-    const data = await response.json()
-    const models = Array.isArray(data.data) ? data.data.map((item: any) => item.id).filter(Boolean) : []
-    applyModelSelection(models, requestedModels)
   }
 
   useEffect(() => {
@@ -382,9 +401,14 @@ export function Search() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: query,
-          mode: 'readable',
-          format: 'markdown',
-          render: 'auto',
+          mode: fetchMode,
+          format: fetchFormat,
+          render: fetchRender,
+          maxChars: fetchMaxChars,
+          includeLinks: fetchIncludeLinks,
+          includeImages: fetchIncludeImages,
+          timeoutMs,
+          proxyMode: 'system',
         }),
       })
       const data = await response.json()
@@ -516,7 +540,10 @@ export function Search() {
               </Button>
             </div>
             <div className="flex flex-wrap gap-2">
-              {availableModels.length === 0 && <span className="text-muted-foreground">Loading models...</span>}
+              {modelsLoading && availableModels.length === 0 && <span className="text-muted-foreground">Loading models...</span>}
+              {!modelsLoading && availableModels.length === 0 && (
+                <span className="text-muted-foreground">No models available. Add or enable a provider account first.</span>
+              )}
               {availableModels.map(model => (
                 <button
                   key={model}
@@ -768,19 +795,83 @@ export function Search() {
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="text-base font-medium text-foreground">Fetch Result</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          The Fetch tab now routes through the Discovery API scaffold at <code className="font-mono">{proxyBase}/v1/ext/fetch</code>.
-          The full readability and markdown extraction flow is the next implementation slice.
+          Fetch routes through <code className="font-mono">{proxyBase}/v1/ext/fetch</code> and returns LLM-friendly page content.
         </p>
       </div>
+      <DiscoveryAdvancedPanel
+        title="Fetch parameters"
+        description="Control how the page is fetched and how much content is returned."
+      >
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Mode</span>
+            <select value={fetchMode} onChange={(event) => setFetchMode(event.target.value as 'readable' | 'full')} className="h-10 w-full rounded-md border border-input bg-background px-3">
+              <option value="readable">Readable</option>
+              <option value="full">Full</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Format</span>
+            <select value={fetchFormat} onChange={(event) => setFetchFormat(event.target.value as 'markdown' | 'text' | 'html')} className="h-10 w-full rounded-md border border-input bg-background px-3">
+              <option value="markdown">Markdown</option>
+              <option value="text">Text</option>
+              <option value="html">HTML</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Render</span>
+            <select value={fetchRender} onChange={(event) => setFetchRender(event.target.value as 'auto' | 'http' | 'browser')} className="h-10 w-full rounded-md border border-input bg-background px-3">
+              <option value="auto">Auto</option>
+              <option value="http">HTTP</option>
+              <option value="browser">Browser</option>
+            </select>
+          </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Max chars</span>
+            <input type="number" min={1000} max={120000} value={fetchMaxChars} onChange={(event) => setFetchMaxChars(Number(event.target.value) || 1000)} className="h-10 w-full rounded-md border border-input bg-background px-3" />
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={fetchIncludeLinks} onChange={(event) => setFetchIncludeLinks(event.target.checked)} />
+            Include links
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={fetchIncludeImages} onChange={(event) => setFetchIncludeImages(event.target.checked)} />
+            Include images
+          </label>
+        </div>
+      </DiscoveryAdvancedPanel>
       {fetchResult && (
         <div className="rounded-lg border border-border bg-card p-5 text-sm">
           {fetchResult.title && <div className="text-base font-medium text-foreground">{fetchResult.title}</div>}
           {fetchResult.final_url && <div className="mt-2 break-all text-xs text-primary">{fetchResult.final_url}</div>}
+          {(fetchResult.site_name || fetchResult.published_at || fetchResult.byline) && (
+            <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
+              {fetchResult.site_name && <span>{fetchResult.site_name}</span>}
+              {fetchResult.published_at && <span>{fetchResult.published_at}</span>}
+              {fetchResult.byline && <span>{fetchResult.byline}</span>}
+            </div>
+          )}
           {fetchResult.fetch_method && <div className="mt-2 text-xs text-muted-foreground">Method: {fetchResult.fetch_method}</div>}
           {fetchResult.content_type && <div className="text-xs text-muted-foreground">Content-Type: {fetchResult.content_type}</div>}
+          {fetchResult.excerpt && <div className="mt-3 text-sm text-muted-foreground">{fetchResult.excerpt}</div>}
           {fetchResult.markdown && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.markdown}</pre>}
           {!fetchResult.markdown && fetchResult.text && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.text}</pre>}
-          {!fetchResult.markdown && !fetchResult.text && (
+          {!fetchResult.markdown && !fetchResult.text && fetchResult.html && <pre className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.html}</pre>}
+          {fetchResult.links && fetchResult.links.length > 0 && (
+            <div className="mt-4 space-y-2">
+              <div className="text-xs font-medium text-muted-foreground">Links</div>
+              <div className="space-y-1">
+                {fetchResult.links.slice(0, 12).map((link) => (
+                  <a key={`${link.url}-${link.text}`} href={link.url} target="_blank" rel="noreferrer" className="block break-all text-xs text-primary hover:underline">
+                    {link.text || link.url}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+          {!fetchResult.markdown && !fetchResult.text && !fetchResult.html && (
             <div className="mt-4 text-muted-foreground">{fetchResult.message || fetchResult.error || 'No extracted content returned yet.'}</div>
           )}
         </div>

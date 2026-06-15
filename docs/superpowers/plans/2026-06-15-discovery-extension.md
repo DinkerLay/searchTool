@@ -625,7 +625,7 @@ if (!readable.text || readable.text.length < 200 || input.render === 'browser') 
 
 - [ ] **Step 5: Extend page E2E to fetch from a result URL**
 
-Run: `SEARCH_PAGE_E2E_MODE=fetch SEARCH_PAGE_E2E_QUERY='https://www.electronjs.org/docs/latest/api/browser-window' node tests/e2e/search_page_e2e.js`  
+Run: `npm run e2e:search:page:fetch`  
 Expected: PASS with non-empty markdown preview and title.
 
 - [ ] **Step 6: Commit**
@@ -672,7 +672,7 @@ node --test tests/search/unit/*.test.js
 npm run e2e:search:ui
 npm run e2e:search:ai
 npm run e2e:search:page
-SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js
+npm run e2e:search:page:fetch
 ```
 
 Expected:
@@ -703,7 +703,7 @@ git commit -m "test: expand discovery e2e coverage"
 | AI Search tab | Multi-model search | Enter query, keep multiple models selected, submit | One result card per selected model with `answer` or structured provider failure | `npm run e2e:search:ai` |
 | AI Search tab | Model refresh | Click `Refresh models` | UI reloads `/v1/models`, keeps available selected models, marks stale presets as unavailable | `tests/search/unit/discovery-model-presets.test.js` |
 | AI Search tab | Search parameters | Set `timeWindow/maxSources/language/region/reasoningEffort`, submit | Provider request includes `web_search: true` plus selected parameters | `tests/search/unit/ai-search-targets.test.js` |
-| Fetch tab | Direct URL fetch | Paste URL and submit | Title, final URL, markdown preview, and extracted text render | `SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js` |
+| Fetch tab | Direct URL fetch | Paste URL and submit | Title, final URL, markdown preview, and extracted text render | `npm run e2e:search:page:fetch` |
 | Fetch tab | Browser fallback | Force `render=browser` on a JS-heavy page | Fetch completes through browser path and returns markdown/text | fetch page E2E plus logs |
 | CAPTCHA dialog | Human verification path | Search or fetch triggers CAPTCHA | In-page dialog renders `Open Verification Window`; Browser View status is visible | `npm run e2e:search:ui` |
 
@@ -736,7 +736,7 @@ The Discovery work is not complete until all of the following are true:
 3. `npm run e2e:search:ui` passes.
 4. `npm run e2e:search:ai` passes.
 5. `npm run e2e:search:page` passes for `search`, `news`, and `image`.
-6. `SEARCH_PAGE_E2E_MODE=fetch node tests/e2e/search_page_e2e.js` passes.
+6. `npm run e2e:search:page:fetch` passes.
 7. At least one exercised scenario demonstrates structured `captcha_required` handling or confirms that no CAPTCHA was encountered during the run.
 8. `/v1/ext/*` routes work and `/v1/search/*` compatibility routes still work.
 
