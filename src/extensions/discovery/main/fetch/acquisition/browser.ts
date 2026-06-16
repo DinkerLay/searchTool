@@ -114,12 +114,29 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
       }
 
       if (isBrowserPageReadyForExtraction(state)) {
+        const extractionState = await win.webContents.executeJavaScript(BROWSER_EXTRACTION_SCRIPT)
+          .catch(() => null)
+        if (extractionState && typeof extractionState.html === 'string') {
+          latestSnapshot = extractionState
+          updateFetchBrowserView({
+            status: 'extracting',
+            message: 'Readable DOM detected; extracting content',
+            url: extractionState.href || state.href || win.webContents.getURL() || request.url,
+          })
+          break
+        }
+
+        if (navigationError) {
+          throw navigationError
+        }
+
         updateFetchBrowserView({
           status: 'extracting',
           message: 'Readable DOM detected; extracting content',
           url: state.href || win.webContents.getURL() || request.url,
         })
-        break
+        await new Promise(resolve => setTimeout(resolve, 500))
+        continue
       }
 
       if (navigationError) {
@@ -186,8 +203,11 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    const normalizedMessage = message.toLowerCase()
     updateFetchBrowserView({
-      status: message.toLowerCase().includes('timeout') ? 'timeout' : 'navigation_error',
+      status: normalizedMessage.includes('timeout') || normalizedMessage.includes('did not become readable within')
+        ? 'timeout'
+        : 'navigation_error',
       message,
       url: win.webContents.getURL() || request.url,
     })

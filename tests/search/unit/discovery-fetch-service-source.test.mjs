@@ -34,6 +34,20 @@ test('browser acquisition owns readable-DOM extraction and publishes fetch brows
   assert.doesNotMatch(source, /document\.documentElement\.outerHTML/)
 })
 
+test('browser acquisition captures an html-compatible extraction snapshot before reusing latestSnapshot', () => {
+  const source = readFileSync(join(root, 'src/extensions/discovery/main/fetch/acquisition/browser.ts'), 'utf8')
+
+  assert.match(source, /const extractionState = await win\.webContents\.executeJavaScript\(BROWSER_EXTRACTION_SCRIPT\)/)
+  assert.match(source, /latestSnapshot = extractionState/)
+})
+
+test('browser acquisition classifies readable-timeout failures as timeout state', () => {
+  const source = readFileSync(join(root, 'src/extensions/discovery/main/fetch/acquisition/browser.ts'), 'utf8')
+
+  assert.match(source, /did not become readable within/)
+  assert.match(source, /includes\('did not become readable within'\)/)
+})
+
 test('browser view manager keeps separate snapshots for search and fetch', async () => {
   const { browserViewManager } = await import('../../../src/main/search/browser/BrowserViewManager.ts')
 
