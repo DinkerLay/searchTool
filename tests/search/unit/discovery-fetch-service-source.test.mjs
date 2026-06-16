@@ -33,3 +33,47 @@ test('browser acquisition owns readable-DOM extraction and publishes fetch brows
   assert.doesNotMatch(source, /document\.body\?\.innerText/)
   assert.doesNotMatch(source, /document\.documentElement\.outerHTML/)
 })
+
+test('browser view manager keeps separate snapshots for search and fetch', async () => {
+  const { browserViewManager } = await import('../../../src/main/search/browser/BrowserViewManager.ts')
+
+  browserViewManager.update({
+    active: true,
+    engine: 'bing',
+    action: 'search',
+    status: 'waiting',
+    message: 'Waiting for search results',
+    url: 'https://www.bing.com/search?q=chat2api',
+  })
+  browserViewManager.update('fetch', {
+    active: true,
+    engine: 'fetch',
+    action: 'read',
+    status: 'extracting',
+    message: 'Readable DOM detected; extracting content',
+    url: 'https://example.com/article',
+  })
+
+  const searchSnapshot = browserViewManager.getSnapshot('search')
+  const fetchSnapshot = browserViewManager.getSnapshot('fetch')
+  const defaultSnapshot = browserViewManager.getSnapshot()
+
+  assert.equal(searchSnapshot.engine, 'bing')
+  assert.equal(searchSnapshot.action, 'search')
+  assert.equal(searchSnapshot.status, 'waiting')
+  assert.equal(fetchSnapshot.engine, 'fetch')
+  assert.equal(fetchSnapshot.action, 'read')
+  assert.equal(fetchSnapshot.status, 'extracting')
+  assert.equal(defaultSnapshot.engine, 'bing')
+  assert.equal(defaultSnapshot.action, 'search')
+
+  browserViewManager.update('search', { active: false, status: 'idle', message: undefined, url: undefined })
+  browserViewManager.update('fetch', { active: false, status: 'idle', message: undefined, url: undefined })
+})
+
+test('search route keeps search browser-view reads isolated from fetch state', () => {
+  const source = readFileSync(join(root, 'src/main/proxy/routes/search.ts'), 'utf8')
+
+  assert.match(source, /browserViewManager\.getSnapshot\('search'\)/)
+  assert.match(source, /ctx\.query\.source === 'fetch' \? 'fetch' : 'search'/)
+})

@@ -29,7 +29,6 @@ function buildRequest(overrides: Partial<{
 
 test('runFetchPipeline returns the finalized http result when fallback is unnecessary', async () => {
   const { runFetchPipeline } = await loadOrchestrator()
-  let browserCalls = 0
 
   const response = await runFetchPipeline(buildRequest(), {
     acquireHttp: async (request: any) => ({
@@ -42,18 +41,13 @@ test('runFetchPipeline returns the finalized http result when fallback is unnece
         fetch_method: 'http',
         text: 'A'.repeat(900),
         markdown: 'A'.repeat(900),
-        actions_taken: ['extract:http', 'extract:http'],
+        actions_taken: ['acquire:http'],
       },
     }),
-    acquireBrowser: async () => {
-      browserCalls += 1
-      throw new Error('browser acquisition should not run')
-    },
   })
 
-  assert.equal(browserCalls, 0)
   assert.equal(response.fetch_method, 'http')
-  assert.deepEqual(response.actions_taken, ['extract:http'])
+  assert.deepEqual(response.actions_taken, ['acquire:http'])
 })
 
 test('runFetchPipeline appends a normalized browser fallback action when the browser path wins', async () => {
@@ -71,6 +65,7 @@ test('runFetchPipeline appends a normalized browser fallback action when the bro
         fetch_method: 'http',
         text: 'B'.repeat(420),
         markdown: 'B'.repeat(420),
+        actions_taken: ['acquire:http'],
       },
     }),
     acquireBrowser: async (request: any) => {
@@ -82,7 +77,7 @@ test('runFetchPipeline appends a normalized browser fallback action when the bro
         fetch_method: 'browser',
         text: 'Rendered browser text',
         markdown: 'Rendered browser text',
-        actions_taken: ['extract:shadow-dom', 'extract:shadow-dom'],
+        actions_taken: ['acquire:browser', 'extract:shadow-dom', 'extract:shadow-dom'],
       }
     },
   })
@@ -90,7 +85,7 @@ test('runFetchPipeline appends a normalized browser fallback action when the bro
   assert.equal(browserCalls, 1)
   assert.equal(response.fetch_method, 'browser')
   assert.equal(response.final_url, 'https://example.com/article?view=browser')
-  assert.deepEqual(response.actions_taken, ['fallback:browser', 'extract:shadow-dom'])
+  assert.deepEqual(response.actions_taken, ['acquire:http', 'fallback:browser', 'acquire:browser', 'extract:shadow-dom'])
 })
 
 test('runFetchPipeline still honors an explicit browser render request after the http probe', async () => {
@@ -111,6 +106,7 @@ test('runFetchPipeline still honors an explicit browser render request after the
           fetch_method: 'http',
           text: 'C'.repeat(2400),
           markdown: 'C'.repeat(2400),
+          actions_taken: ['acquire:http'],
         },
       }
     },
@@ -123,6 +119,7 @@ test('runFetchPipeline still honors an explicit browser render request after the
         fetch_method: 'browser',
         text: 'Explicit browser render content',
         markdown: 'Explicit browser render content',
+        actions_taken: ['acquire:browser', 'extract:shadow-dom'],
       }
     },
   })
@@ -130,7 +127,7 @@ test('runFetchPipeline still honors an explicit browser render request after the
   assert.equal(httpCalls, 1)
   assert.equal(browserCalls, 1)
   assert.equal(response.fetch_method, 'browser')
-  assert.deepEqual(response.actions_taken, ['fallback:browser'])
+  assert.deepEqual(response.actions_taken, ['acquire:http', 'acquire:browser', 'extract:shadow-dom'])
 })
 
 test('runFetchPipeline returns captcha envelopes directly from the http stage', async () => {

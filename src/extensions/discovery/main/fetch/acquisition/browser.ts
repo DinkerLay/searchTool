@@ -35,7 +35,7 @@ function updateFetchBrowserView(partial: {
   proxyMode?: 'system' | 'none'
   resolvedProxy?: string
 }): void {
-  browserViewManager.update({
+  browserViewManager.update('fetch', {
     ...partial,
     engine: 'fetch',
     action: 'read',
@@ -181,6 +181,7 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
       final_url: finalUrl,
       content_type: contentType,
       fetch_method: 'browser',
+      actions_taken: ['acquire:browser', 'extract:shadow-dom'],
       ...parsed,
     }
   } catch (error) {

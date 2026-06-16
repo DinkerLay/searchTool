@@ -28,26 +28,26 @@ function finalizeFetchResponse(response: DiscoveryFetchResponse, extraActions: r
   }
 }
 
-async function resolvePipelineDeps(deps: FetchPipelineDeps): Promise<Required<FetchPipelineDeps>> {
-  const acquireHttp = deps.acquireHttp || (await import('./acquisition/http.ts')).acquireFetchViaHttp
-  const acquireBrowser = deps.acquireBrowser || (await import('./acquisition/browser.ts')).acquireFetchViaBrowser
-  return {
-    acquireHttp,
-    acquireBrowser,
-  }
+async function resolveAcquireHttp(deps: FetchPipelineDeps): Promise<NonNullable<FetchPipelineDeps['acquireHttp']>> {
+  return deps.acquireHttp || (await import('./acquisition/http.ts')).acquireFetchViaHttp
+}
+
+async function resolveAcquireBrowser(deps: FetchPipelineDeps): Promise<NonNullable<FetchPipelineDeps['acquireBrowser']>> {
+  return deps.acquireBrowser || (await import('./acquisition/browser.ts')).acquireFetchViaBrowser
 }
 
 export async function runFetchPipeline(
   request: DiscoveryFetchRequest,
   deps: FetchPipelineDeps = {},
 ): Promise<DiscoveryFetchResponse | CaptchaEnvelope> {
-  const pipelineDeps = await resolvePipelineDeps(deps)
-  const httpResult = await pipelineDeps.acquireHttp(request)
+  const acquireHttp = await resolveAcquireHttp(deps)
+  const httpResult = await acquireHttp(request)
 
   if (isCaptchaEnvelope(httpResult)) {
     return httpResult
   }
 
+  const httpActions = normalizeActionsTaken(httpResult.extracted.actions_taken || [])
   const shouldUseBrowser = shouldFallbackToBrowser({
     render: request.render,
     contentType: httpResult.contentType,
@@ -59,10 +59,12 @@ export async function runFetchPipeline(
     return finalizeFetchResponse(httpResult.extracted)
   }
 
-  const browserResult = await pipelineDeps.acquireBrowser(request)
+  const acquireBrowser = await resolveAcquireBrowser(deps)
+  const browserResult = await acquireBrowser(request)
   if (isCaptchaEnvelope(browserResult)) {
     return browserResult
   }
 
-  return finalizeFetchResponse(browserResult, ['fallback:browser'])
+  const browserEscalationActions = request.render === 'auto' ? ['fallback:browser'] : []
+  return finalizeFetchResponse(browserResult, [...httpActions, ...browserEscalationActions])
 }

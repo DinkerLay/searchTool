@@ -63,6 +63,7 @@ export async function acquireFetchViaHttp(request: DiscoveryFetchRequest): Promi
       final_url: finalUrl,
       content_type: contentType,
       fetch_method: 'http',
+      actions_taken: ['acquire:http'],
       ...parsed,
     },
   }

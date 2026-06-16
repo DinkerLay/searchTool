@@ -119,12 +119,14 @@ function writeSearchError(ctx: Context, error: unknown): void {
     ? error
     : new SearchError(SearchErrorReason.EngineUnavailable, error instanceof Error ? error.message : String(error), 500)
   if (searchError.reason === SearchErrorReason.Captcha) {
-    const browserView = browserViewManager.getSnapshot()
+    const browserView = browserViewManager.getSnapshot('search')
     ctx.status = searchError.status
     ctx.body = buildCaptchaEnvelope({
       engine: String(ctx.params.engine || browserView.engine || ''),
       action: String(ctx.params.action || browserView.action || ''),
       verifyUrl: browserView.url,
+      verifyPartition: browserView.partition,
+      verifyProxyMode: browserView.proxyMode,
       message: searchError.message,
     })
     return
@@ -410,7 +412,8 @@ export async function handleSearchCircuitBreakers(ctx: Context): Promise<void> {
 }
 
 export async function handleSearchBrowserViewStatus(ctx: Context): Promise<void> {
-  ctx.body = browserViewManager.getSnapshot()
+  const source = ctx.query.source === 'fetch' ? 'fetch' : 'search'
+  ctx.body = browserViewManager.getSnapshot(source)
 }
 
 export async function handleSearchRecentLogs(ctx: Context): Promise<void> {

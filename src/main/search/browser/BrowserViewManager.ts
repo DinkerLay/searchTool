@@ -1,9 +1,12 @@
-import { BrowserWindow } from 'electron'
-import { SearchAction, SearchEngineId } from '../core/types'
+import electron, { type BrowserWindow as ElectronBrowserWindow } from 'electron'
+import type { SearchAction, SearchEngineId } from '../core/types.ts'
+
+const { BrowserWindow } = electron
 
 export type BrowserViewMode = 'hidden' | 'dock' | 'window'
 export type BrowserViewEngine = SearchEngineId | 'fetch'
 export type BrowserViewAction = SearchAction | 'read'
+export type BrowserViewSource = 'search' | 'fetch'
 
 export interface BrowserViewSnapshot {
   active: boolean
@@ -19,13 +22,20 @@ export interface BrowserViewSnapshot {
   updatedAt: number
 }
 
-class BrowserViewManager {
-  private snapshot: BrowserViewSnapshot = {
+function createInitialSnapshot(): BrowserViewSnapshot {
+  return {
     active: false,
     mode: 'hidden',
     updatedAt: Date.now(),
   }
-  private debugWindow: BrowserWindow | null = null
+}
+
+class BrowserViewManager {
+  private snapshots: Record<BrowserViewSource, BrowserViewSnapshot> = {
+    search: createInitialSnapshot(),
+    fetch: createInitialSnapshot(),
+  }
+  private debugWindow: ElectronBrowserWindow | null = null
 
   getMode(): BrowserViewMode {
     const mode = process.env.SEARCH_BROWSER_VIEW
@@ -33,20 +43,28 @@ class BrowserViewManager {
     return 'hidden'
   }
 
-  update(partial: Partial<BrowserViewSnapshot>): void {
-    this.snapshot = {
-      ...this.snapshot,
-      mode: this.getMode(),
-      ...partial,
-      updatedAt: Date.now(),
+  update(partial: Partial<BrowserViewSnapshot>): void
+  update(source: BrowserViewSource, partial: Partial<BrowserViewSnapshot>): void
+  update(sourceOrPartial: BrowserViewSource | Partial<BrowserViewSnapshot>, maybePartial?: Partial<BrowserViewSnapshot>): void {
+    const source = typeof sourceOrPartial === 'string' ? sourceOrPartial : 'search'
+    const partial = typeof sourceOrPartial === 'string' ? (maybePartial || {}) : sourceOrPartial
+
+    this.snapshots = {
+      ...this.snapshots,
+      [source]: {
+        ...this.snapshots[source],
+        mode: this.getMode(),
+        ...partial,
+        updatedAt: Date.now(),
+      },
     }
   }
 
-  getSnapshot(): BrowserViewSnapshot {
-    return { ...this.snapshot }
+  getSnapshot(source: BrowserViewSource = 'search'): BrowserViewSnapshot {
+    return { ...this.snapshots[source] }
   }
 
-  async attachDebugWindow(_source: BrowserWindow, url: string): Promise<void> {
+  async attachDebugWindow(_source: ElectronBrowserWindow, url: string): Promise<void> {
     if (this.getMode() !== 'window') return
     if (this.debugWindow && !this.debugWindow.isDestroyed()) {
       this.debugWindow.close()
