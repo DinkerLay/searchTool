@@ -58,3 +58,34 @@ test('rewards substantial article content and original-source metadata', () => {
   assert.match(quality.signals.join(' '), /heading-found/)
   assert.match(quality.signals.join(' '), /original-source-found/)
 })
+
+test('does not over-penalize long article bodies that still contain shell text', () => {
+  const quality = scoreExtractionQuality({
+    title: 'George Conway vows to put Trump away for good in bid for Congress',
+    text: 'Continue reading\nMore for You\n' + 'Rendered article body '.repeat(120),
+    markdown: 'Continue reading\nMore for You\n' + 'Rendered article body '.repeat(90),
+    links: [
+      { text: 'Original article', url: 'https://www.foxnews.com/politics/george-conway-vows-put-trump-away-good-bid-congress' },
+    ],
+    publisher: 'Fox News',
+    original_source_url: 'https://www.foxnews.com/politics/george-conway-vows-put-trump-away-good-bid-congress',
+  })
+
+  assert.ok(quality.score >= 0.6)
+  assert.match(quality.signals.join(' '), /shell-like/)
+  assert.match(quality.signals.join(' '), /original-source-found/)
+})
+
+test('does not classify substantial documentation content as shell-like only because it contains read-more phrasing', () => {
+  const quality = scoreExtractionQuality({
+    title: 'BrowserWindow | Electron',
+    text: 'Read more about the option here.\n' + 'BrowserWindow API documentation '.repeat(80),
+    markdown: 'Read more about the option here.\n' + 'BrowserWindow API documentation '.repeat(60),
+    links: [
+      { text: 'Session', url: 'https://www.electronjs.org/docs/latest/api/session#class-session' },
+    ],
+  })
+
+  assert.ok(quality.score >= 0.6)
+  assert.doesNotMatch(quality.signals.join(' '), /shell-like/)
+})

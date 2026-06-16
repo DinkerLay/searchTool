@@ -12,7 +12,6 @@ export interface ExtractionQualityInput {
 const SHELL_PATTERNS = [
   /continue reading/i,
   /more for you/i,
-  /read more/i,
   /sign in to continue/i,
   /subscribe to continue/i,
 ]
@@ -65,7 +64,13 @@ export function scoreExtractionQuality(input: ExtractionQualityInput): FetchQual
   }
 
   if (SHELL_PATTERNS.some((pattern) => pattern.test(combined))) {
-    score -= 0.4
+    if (bodyLength >= 600 && (input.publisher || input.original_source_url)) {
+      score -= 0.2
+    } else if (bodyLength >= 600) {
+      score -= 0.3
+    } else {
+      score -= 0.4
+    }
     signals.push('shell-like')
   }
 

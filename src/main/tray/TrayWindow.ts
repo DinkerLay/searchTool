@@ -139,7 +139,9 @@ export class TrayWindow {
   }
 
   public destroy(): void {
-    this.window?.close()
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.close()
+    }
     this.window = null
   }
 }

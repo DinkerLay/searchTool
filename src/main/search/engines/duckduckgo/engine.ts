@@ -7,7 +7,7 @@ export class DuckDuckGoSearchEngine extends BaseBrowserSearchEngine {
   supportedActions: SearchAction[] = ['search', 'news']
 
   buildUrl(action: SearchAction, query: SearchQuery): string {
-    const url = new URL(action === 'news' ? 'https://duckduckgo.com/' : 'https://html.duckduckgo.com/html/')
+    const url = new URL('https://duckduckgo.com/')
     url.searchParams.set('q', this.buildQuery(query))
     if (action === 'news') {
       url.searchParams.set('iar', 'news')

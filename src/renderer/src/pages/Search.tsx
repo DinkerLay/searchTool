@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search as SearchIcon, Loader2, Copy, Globe, Newspaper, ImageIcon, Monitor, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Discovery, type DiscoveryTabValue } from '../../../extensions/discovery/renderer/pages/Discovery'
@@ -10,9 +10,18 @@ import { appendDiscoverySearchParams } from '../../../extensions/discovery/share
 type SearchAction = 'search' | 'news' | 'image'
 type SearchMode = 'fast' | 'any' | 'balanced'
 type Engine = 'bing' | 'baidu' | 'duckduckgo' | 'google' | 'yandex' | 'ecosia'
+type FetchQuality = {
+  score: number
+  signals: string[]
+}
+
 type FetchResponse = {
+  ok?: boolean
+  url?: string
   title?: string
   site_name?: string
+  publisher?: string
+  original_source_url?: string
   published_at?: string
   byline?: string
   excerpt?: string
@@ -23,6 +32,8 @@ type FetchResponse = {
   links?: Array<{ text: string; url: string }>
   content_type?: string
   fetch_method?: string
+  actions_taken?: string[]
+  quality?: FetchQuality
   error?: string
   message?: string
 }
@@ -31,6 +42,8 @@ type CaptchaNotice = {
   reason: 'captcha_required'
   message: string
   verify_url?: string
+  verify_partition?: string
+  verify_proxy_mode?: 'system' | 'none'
   engine?: string
   action?: string
 }
@@ -72,9 +85,10 @@ type SearchEnvelope = {
 type BrowserViewStatus = {
   active: boolean
   mode: string
-  engine?: Engine
-  action?: SearchAction
+  engine?: Engine | 'fetch'
+  action?: SearchAction | 'read'
   url?: string
+  partition?: string
   status?: string
   message?: string
   proxyMode?: 'system' | 'none'
@@ -136,6 +150,34 @@ function pickRandomQuery(): string {
   return QUERY_POOL[Math.floor(Math.random() * QUERY_POOL.length)]
 }
 
+function BrowserViewStatusCard({ title, browserView }: { title: string; browserView: BrowserViewStatus | null }) {
+  const updatedLabel = browserView?.updatedAt
+    ? new Date(browserView.updatedAt).toLocaleTimeString()
+    : '-'
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <h3 className="flex items-center gap-2 text-sm font-medium">
+        <Monitor className="h-4 w-4" />
+        {title}
+      </h3>
+      <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+        <div>Mode: {browserView?.mode || 'hidden'}</div>
+        <div>Status: {browserView?.status || 'idle'}</div>
+        <div>Engine: {browserView?.engine || '-'}</div>
+        <div>Action: {browserView?.action || '-'}</div>
+        <div>Proxy mode: {browserView?.proxyMode || 'system'}</div>
+        <div>Active: {browserView?.active ? 'yes' : 'no'}</div>
+        <div>Updated: {updatedLabel}</div>
+        {browserView?.partition && <div className="break-all">Partition: {browserView.partition}</div>}
+        {browserView?.resolvedProxy && <div className="break-all">Resolved proxy: {browserView.resolvedProxy}</div>}
+        {browserView?.message && <div>Message: {browserView.message}</div>}
+        {browserView?.url && <div className="break-all">URL: {browserView.url}</div>}
+      </div>
+    </div>
+  )
+}
+
 export function Search() {
   const [tab, setTab] = useState<DiscoveryTabValue>('search')
   const [query, setQuery] = useState(pickRandomQuery)
@@ -151,7 +193,8 @@ export function Search() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<SearchEnvelope | null>(null)
   const [aiResult, setAiResult] = useState<AiSearchResponse | null>(null)
-  const [browserView, setBrowserView] = useState<BrowserViewStatus | null>(null)
+  const [searchBrowserView, setSearchBrowserView] = useState<BrowserViewStatus | null>(null)
+  const [fetchBrowserView, setFetchBrowserView] = useState<BrowserViewStatus | null>(null)
   const [proxyBase, setProxyBase] = useState('http://127.0.0.1:8080')
   const [proxyReady, setProxyReady] = useState(false)
   const [availableModels, setAvailableModels] = useState<string[]>([])
@@ -161,10 +204,12 @@ export function Search() {
   const [fetchLoading, setFetchLoading] = useState(false)
   const [fetchResult, setFetchResult] = useState<FetchResponse | null>(null)
   const [captchaNotice, setCaptchaNotice] = useState<CaptchaNotice | null>(null)
+  const [captchaNoticeSource, setCaptchaNoticeSource] = useState<'search' | 'fetch' | null>(null)
   const [fetchMode, setFetchMode] = useState<'readable' | 'full'>('readable')
   const [fetchFormat, setFetchFormat] = useState<'markdown' | 'text' | 'html'>('markdown')
   const [fetchRender, setFetchRender] = useState<'auto' | 'http' | 'browser'>('auto')
   const [fetchMaxChars, setFetchMaxChars] = useState(12000)
+  const [fetchTimeoutMs, setFetchTimeoutMs] = useState(30000)
   const [fetchIncludeLinks, setFetchIncludeLinks] = useState(true)
   const [fetchIncludeImages, setFetchIncludeImages] = useState(false)
   const [lang, setLang] = useState('')
@@ -173,6 +218,7 @@ export function Search() {
   const [siteFilter, setSiteFilter] = useState('')
   const [fileType, setFileType] = useState('')
   const [timeoutMs, setTimeoutMs] = useState(12000)
+  const fetchVerificationAutoOpenKeyRef = useRef<string | null>(null)
 
   const applyModelSelection = (models: string[], requestedModels?: string[]) => {
     const uniqueModels = Array.from(new Set(models.filter(Boolean)))
@@ -266,13 +312,30 @@ export function Search() {
 
   useEffect(() => {
     if (!proxyReady) return
+    let cancelled = false
+
+    const updateBrowserViewStatus = async () => {
+      try {
+        const [searchStatus, fetchStatus] = await Promise.all([
+          fetch(`${proxyBase}/v1/search/browser-view/status`).then(res => res.json()),
+          fetch(`${proxyBase}/v1/search/browser-view/status?source=fetch`).then(res => res.json()),
+        ])
+        if (cancelled) return
+        setSearchBrowserView(searchStatus)
+        setFetchBrowserView(fetchStatus)
+      } catch {
+        // keep the last known snapshot visible
+      }
+    }
+
+    void updateBrowserViewStatus()
     const timer = window.setInterval(() => {
-      fetch(`${proxyBase}/v1/search/browser-view/status`)
-        .then(res => res.json())
-        .then(setBrowserView)
-        .catch(() => {})
+      void updateBrowserViewStatus()
     }, 1000)
-    return () => window.clearInterval(timer)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
   }, [proxyBase, proxyReady])
 
   const apiUrl = useMemo(() => {
@@ -312,6 +375,7 @@ export function Search() {
     setLoading(true)
     setError(null)
     setCaptchaNotice(null)
+    setCaptchaNoticeSource(null)
     try {
       const response = await fetch(apiUrl)
       const data = await response.json()
@@ -319,6 +383,7 @@ export function Search() {
       if (!response.ok) {
         if (data?.reason === 'captcha_required') {
           setCaptchaNotice(data)
+          setCaptchaNoticeSource('search')
         }
         setError(data.message || data.reason || 'Search failed')
         return null
@@ -341,6 +406,7 @@ export function Search() {
     setAiResult(null)
     setError(null)
     setCaptchaNotice(null)
+    setCaptchaNoticeSource(null)
     try {
       const response = await fetch(`${proxyBase}/v1/search/ai`, {
         method: 'POST',
@@ -392,9 +458,11 @@ export function Search() {
       return
     }
     setFetchLoading(true)
+    fetchVerificationAutoOpenKeyRef.current = null
     setFetchResult(null)
     setError(null)
     setCaptchaNotice(null)
+    setCaptchaNoticeSource(null)
     try {
       const response = await fetch(`${proxyBase}/v1/ext/fetch`, {
         method: 'POST',
@@ -407,18 +475,23 @@ export function Search() {
           maxChars: fetchMaxChars,
           includeLinks: fetchIncludeLinks,
           includeImages: fetchIncludeImages,
-          timeoutMs,
+          timeoutMs: fetchTimeoutMs,
           proxyMode: 'system',
         }),
       })
       const data = await response.json()
-      setFetchResult(data)
       if (!response.ok) {
         if (data?.reason === 'captcha_required') {
           setCaptchaNotice(data)
+          setCaptchaNoticeSource('fetch')
+          setFetchResult(null)
+          return
         }
         setError(data?.message || data?.error || 'Fetch failed')
+        setFetchResult(null)
+        return
       }
+      setFetchResult(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -458,6 +531,43 @@ export function Search() {
         error: aiResult.source_status?.ok === false ? aiResult.source_status : undefined,
       }]
       : []
+
+  const openCaptchaVerificationWindow = async () => {
+    if (!captchaNotice?.verify_url) return
+    const payload = {
+      url: captchaNotice.verify_url,
+      partition: captchaNotice.verify_partition,
+      proxyMode: captchaNotice.verify_proxy_mode || 'system',
+      title: 'Chat2API Verification',
+    } as const
+    try {
+      const openVerificationWindow = window.electronAPI?.app?.openVerificationWindow
+      if (!openVerificationWindow) {
+        throw new Error('Verification window bridge is not available. Restart Chat2API to apply the latest update.')
+      }
+      await openVerificationWindow(payload)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  useEffect(() => {
+    if (captchaNoticeSource !== 'fetch') return
+    if (!captchaNotice?.verify_url || captchaNotice.reason !== 'captcha_required') return
+
+    const autoOpenKey = [
+      captchaNotice.verify_url,
+      captchaNotice.verify_partition || '',
+      captchaNotice.verify_proxy_mode || 'system',
+    ].join('|')
+
+    if (fetchVerificationAutoOpenKeyRef.current === autoOpenKey) {
+      return
+    }
+
+    fetchVerificationAutoOpenKeyRef.current = autoOpenKey
+    void openCaptchaVerificationWindow()
+  }, [captchaNotice, captchaNoticeSource])
 
   const toolbar = (
     <div className="rounded-lg border border-border bg-card p-4">
@@ -653,7 +763,7 @@ export function Search() {
               type="button"
               variant="outline"
               className="mt-3"
-              onClick={() => window.electronAPI?.app?.openExternal?.(captchaNotice.verify_url!)}
+              onClick={() => void openCaptchaVerificationWindow()}
             >
               Open Verification Window
             </Button>
@@ -746,22 +856,7 @@ export function Search() {
             </div>
           </div>
 
-          <div className="rounded-lg border border-border bg-card p-4">
-            <h3 className="flex items-center gap-2 text-sm font-medium">
-              <Monitor className="h-4 w-4" />
-              Browser View
-            </h3>
-            <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-              <div>Mode: {browserView?.mode || 'hidden'}</div>
-              <div>Status: {browserView?.status || 'idle'}</div>
-              <div>Engine: {browserView?.engine || '-'}</div>
-              <div>Action: {browserView?.action || '-'}</div>
-              <div>Proxy mode: {browserView?.proxyMode || 'system'}</div>
-              {browserView?.resolvedProxy && <div className="break-all">Resolved proxy: {browserView.resolvedProxy}</div>}
-              {browserView?.message && <div>Message: {browserView.message}</div>}
-              {browserView?.url && <div className="break-all">URL: {browserView.url}</div>}
-            </div>
-          </div>
+          <BrowserViewStatusCard title="Browser View" browserView={searchBrowserView} />
         </aside>
       </div>
       </>
@@ -785,7 +880,7 @@ export function Search() {
               type="button"
               variant="outline"
               className="mt-3"
-              onClick={() => window.electronAPI?.app?.openExternal?.(captchaNotice.verify_url!)}
+              onClick={() => void openCaptchaVerificationWindow()}
             >
               Open Verification Window
             </Button>
@@ -830,6 +925,10 @@ export function Search() {
             <span className="text-muted-foreground">Max chars</span>
             <input type="number" min={1000} max={120000} value={fetchMaxChars} onChange={(event) => setFetchMaxChars(Number(event.target.value) || 1000)} className="h-10 w-full rounded-md border border-input bg-background px-3" />
           </label>
+          <label className="space-y-2 text-sm">
+            <span className="text-muted-foreground">Timeout (ms)</span>
+            <input type="number" min={1000} max={120000} value={fetchTimeoutMs} onChange={(event) => setFetchTimeoutMs(Number(event.target.value) || 1000)} className="h-10 w-full rounded-md border border-input bg-background px-3" />
+          </label>
         </div>
         <div className="mt-4 flex flex-wrap gap-4 text-sm">
           <label className="flex items-center gap-2">
@@ -842,19 +941,71 @@ export function Search() {
           </label>
         </div>
       </DiscoveryAdvancedPanel>
+      <BrowserViewStatusCard title="Fetch Browser View" browserView={fetchBrowserView} />
       {fetchResult && (
         <div className="rounded-lg border border-border bg-card p-5 text-sm">
           {fetchResult.title && <div className="text-base font-medium text-foreground">{fetchResult.title}</div>}
           {fetchResult.final_url && <div className="mt-2 break-all text-xs text-primary">{fetchResult.final_url}</div>}
-          {(fetchResult.site_name || fetchResult.published_at || fetchResult.byline) && (
+          {(fetchResult.site_name || fetchResult.publisher || fetchResult.published_at || fetchResult.byline) && (
             <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
               {fetchResult.site_name && <span>{fetchResult.site_name}</span>}
+              {fetchResult.publisher && <span>Publisher: {fetchResult.publisher}</span>}
               {fetchResult.published_at && <span>{fetchResult.published_at}</span>}
               {fetchResult.byline && <span>{fetchResult.byline}</span>}
             </div>
           )}
           {fetchResult.fetch_method && <div className="mt-2 text-xs text-muted-foreground">Method: {fetchResult.fetch_method}</div>}
           {fetchResult.content_type && <div className="text-xs text-muted-foreground">Content-Type: {fetchResult.content_type}</div>}
+          {fetchResult.original_source_url && (
+            <div className="mt-3 rounded-md bg-muted/60 p-3">
+              <div className="text-xs font-medium text-foreground">Original source</div>
+              <a
+                href={fetchResult.original_source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 block break-all text-xs text-primary hover:underline"
+              >
+                {fetchResult.original_source_url}
+              </a>
+            </div>
+          )}
+          {(fetchResult.actions_taken?.length || fetchResult.quality) && (
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              <div className="rounded-md bg-muted/60 p-3">
+                <div className="text-xs font-medium text-foreground">Actions taken</div>
+                {fetchResult.actions_taken && fetchResult.actions_taken.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {fetchResult.actions_taken.map((actionTaken) => (
+                      <span key={actionTaken} className="rounded-md border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground">
+                        {actionTaken}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-2 text-xs text-muted-foreground">No interaction actions reported.</div>
+                )}
+              </div>
+              <div className="rounded-md bg-muted/60 p-3">
+                <div className="text-xs font-medium text-foreground">Quality</div>
+                {fetchResult.quality ? (
+                  <>
+                    <div className="mt-2 text-sm font-medium text-foreground">
+                      {Math.round(fetchResult.quality.score * 100)}%
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {fetchResult.quality.signals.map((signal) => (
+                        <span key={signal} className="rounded-md border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground">
+                          {signal}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="mt-2 text-xs text-muted-foreground">No extraction quality details reported.</div>
+                )}
+              </div>
+            </div>
+          )}
           {fetchResult.excerpt && <div className="mt-3 text-sm text-muted-foreground">{fetchResult.excerpt}</div>}
           {fetchResult.markdown && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.markdown}</pre>}
           {!fetchResult.markdown && fetchResult.text && <pre className="mt-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-xs text-foreground">{fetchResult.text}</pre>}

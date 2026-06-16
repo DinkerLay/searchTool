@@ -104,6 +104,8 @@ async function setupApp(): Promise<void> {
   if (process.env.NODE_ENV === 'development' && process.env.CHAT2API_OPEN_DEVTOOLS === '1') {
     openDevTools()
   }
+
+  await maybeRunSearchPageE2EDriver(mainWindow)
 }
 
 async function loadAppContent(mainWindow: BrowserWindow): Promise<void> {
@@ -129,6 +131,38 @@ function cleanup(): void {
   storeManager.flushPendingWrites()
   const updaterManager = UpdaterManager.getInstance()
   updaterManager.destroy()
+}
+
+async function maybeRunSearchPageE2EDriver(mainWindow: BrowserWindow): Promise<void> {
+  if (process.env.SEARCH_PAGE_E2E_APP_DRIVER !== '1') {
+    return
+  }
+
+  try {
+    const driverPath = join(app.getAppPath(), 'tests/e2e/search_page_app_driver.js')
+    const driverModule = require(driverPath) as {
+      runSearchPageAppDriver?: (args: {
+        app: Electron.App
+        mainWindow: BrowserWindow
+        storeManager: typeof storeManager
+      }) => Promise<void>
+    }
+
+    if (typeof driverModule.runSearchPageAppDriver !== 'function') {
+      throw new Error(`Missing runSearchPageAppDriver export in ${driverPath}`)
+    }
+
+    await driverModule.runSearchPageAppDriver({
+      app,
+      mainWindow,
+      storeManager,
+    })
+
+    app.quit()
+  } catch (error) {
+    console.error('[SearchPageE2E] App driver failed:', error)
+    app.exit(1)
+  }
 }
 
 export function restartApp(): void {

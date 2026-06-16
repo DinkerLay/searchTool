@@ -48,12 +48,12 @@ export async function runInteractionPolicies(
     }
 
     const didRun = await policy.run(ctx)
-    executedPolicyIds.add(policy.id)
 
     if (!didRun) {
       continue
     }
 
+    executedPolicyIds.add(policy.id)
     actions.push(`interact:${policy.id}`)
     if (ctx.wait) {
       await ctx.wait(400)

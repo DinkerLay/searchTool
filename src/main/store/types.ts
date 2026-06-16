@@ -487,6 +487,8 @@ export interface RequestLogEntry {
   errorMessage?: string
   /** Error stack trace */
   errorStack?: string
+  /** Additional structured metadata for request-specific diagnostics */
+  details?: Record<string, unknown>
 }
 
 export interface RequestLogConfig {

@@ -423,6 +423,13 @@ interface UpdateStatus {
   releaseNotes: string | null
 }
 
+interface VerificationWindowRequest {
+  url: string
+  partition?: string
+  proxyMode?: 'system' | 'none'
+  title?: string
+}
+
 const appAPI = {
   getVersion: (): Promise<string> => 
     ipcRenderer.invoke(IpcChannels.APP_GET_VERSION),
@@ -444,6 +451,9 @@ const appAPI = {
 
   openExternal: (url: string): Promise<void> =>
     ipcRenderer.invoke(IpcChannels.APP_OPEN_EXTERNAL, url),
+
+  openVerificationWindow: (payload: VerificationWindowRequest): Promise<void> =>
+    ipcRenderer.invoke(IpcChannels.APP_OPEN_VERIFICATION_WINDOW, payload),
 
   checkUpdate: (): Promise<UpdateStatus> =>
     ipcRenderer.invoke(IpcChannels.APP_CHECK_UPDATE),

@@ -1,9 +1,10 @@
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, session, type Session } from 'electron'
 import { storeManager } from '../../store/store'
 import { BrowserRunResult, SearchAction, SearchEngineId } from '../core/types'
 import { hasCaptchaText } from './waiters'
 import { writeSearchArtifact } from './artifacts'
 import { browserViewManager } from './BrowserViewManager'
+import { buildDuckDuckGoAnomalyProbeUrl, isDuckDuckGoAnomalyResponse } from '../engines/duckduckgo/anomaly'
 
 export interface BrowserRunnerOptions {
   timeoutMs?: number
@@ -27,6 +28,7 @@ export class BrowserRunner {
     const partition = `persist:search-${args.engine}`
     const searchSession = session.fromPartition(partition)
     const proxyMode = args.options.proxyMode || storeManager.getConfig().oauthProxyMode || 'system'
+    let navigationError: Error | null = null
 
     const showWindow = process.env.SEARCH_BROWSER_VIEW === 'window' || process.env.SEARCH_E2E_HEADFUL === '1'
     const win = new BrowserWindow({
@@ -48,6 +50,8 @@ export class BrowserRunner {
       engine: args.engine,
       action: args.action,
       url: args.url,
+      partition,
+      proxyMode,
       status: 'loading',
       message: 'Loading search page',
     })
@@ -73,10 +77,16 @@ export class BrowserRunner {
         message: resolvedProxy ? `Using proxy: ${resolvedProxy}` : 'Using system network settings',
       })
 
-      await Promise.race([
-        win.loadURL(args.url),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Search page navigation timeout')), timeoutMs)),
-      ])
+      win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame || errorCode === -3) return
+        navigationError = new Error(
+          `Search page navigation failed (${errorCode})${errorDescription ? `: ${errorDescription}` : ''}${validatedURL ? ` [${validatedURL}]` : ''}`
+        )
+      })
+
+      void win.loadURL(args.url).catch(error => {
+        navigationError = error instanceof Error ? error : new Error(String(error))
+      })
 
       if (showWindow) {
         await browserViewManager.attachDebugWindow(win, args.url)
@@ -95,6 +105,7 @@ export class BrowserRunner {
         noResultsSelector: args.noResultsSelector,
         captchaSelector: args.captchaSelector,
         timeoutMs,
+        allowReadableFallback: this.allowsReadableFallback(args.engine, args.action),
       })
 
       if (waitResult === 'captcha') {
@@ -121,6 +132,47 @@ export class BrowserRunner {
           html,
           screenshotPath: artifact.screenshotPath,
           error: { code: 'captcha', message: 'captcha detected' },
+          tookMs: Date.now() - startedAt,
+        }
+      }
+
+      if (waitResult === 'timeout') {
+        const finalUrl = win.webContents.getURL()
+        const duckDuckGoCaptcha = await this.detectDuckDuckGoCaptcha(searchSession, args.url, args.engine)
+        const duckDuckGoTimeoutBlock = !duckDuckGoCaptcha
+          && this.looksLikeDuckDuckGoBlock(args.engine, args.url, navigationError?.message || '')
+
+        if (duckDuckGoCaptcha || duckDuckGoTimeoutBlock) {
+          const message = duckDuckGoCaptcha?.message || 'DuckDuckGo likely requires human verification or is blocking automated access.'
+          browserViewManager.update({
+            engine: args.engine,
+            action: args.action,
+            url: finalUrl || args.url,
+            status: 'captcha',
+            message,
+          })
+          return {
+            ok: false,
+            url: args.url,
+            finalUrl: finalUrl || args.url,
+            error: { code: 'captcha', message },
+            tookMs: Date.now() - startedAt,
+          }
+        }
+
+        const message = navigationError?.message || 'Browser search page did not become readable within timeout'
+        browserViewManager.update({
+          engine: args.engine,
+          action: args.action,
+          url: finalUrl,
+          status: 'timeout',
+          message,
+        })
+        return {
+          ok: false,
+          url: args.url,
+          finalUrl,
+          error: { code: 'timeout', message },
           tookMs: Date.now() - startedAt,
         }
       }
@@ -220,19 +272,38 @@ export class BrowserRunner {
       noResultsSelector?: string
       captchaSelector?: string
       timeoutMs: number
+      allowReadableFallback?: boolean
     }
-  ): Promise<'results' | 'captcha' | 'no_results' | 'timeout'> {
+  ): Promise<'results' | 'captcha' | 'no_results' | 'readable' | 'timeout'> {
     const startedAt = Date.now()
     while (Date.now() - startedAt < options.timeoutMs) {
       const state = await win.webContents.executeJavaScript(`
         (() => {
-          const text = document.body ? document.body.innerText : '';
+          const readyState = document.readyState || 'loading';
+          const body = document.body;
+          const text = body ? body.innerText : '';
           const hasResult = Boolean(document.querySelector(${JSON.stringify(options.resultSelector)}));
           const hasNoResults = ${options.noResultsSelector ? `Boolean(document.querySelector(${JSON.stringify(options.noResultsSelector)}))` : 'false'};
           const hasCaptchaSelector = ${options.captchaSelector ? `Boolean(document.querySelector(${JSON.stringify(options.captchaSelector)}))` : 'false'};
-          return { text, hasResult, hasNoResults, hasCaptchaSelector };
+          return {
+            readyState,
+            text,
+            textLength: text.trim().length,
+            childElementCount: body ? body.childElementCount : 0,
+            hasResult,
+            hasNoResults,
+            hasCaptchaSelector
+          };
         })()
-      `).catch(() => ({ text: '', hasResult: false, hasNoResults: false, hasCaptchaSelector: false }))
+      `).catch(() => ({
+        readyState: 'loading',
+        text: '',
+        textLength: 0,
+        childElementCount: 0,
+        hasResult: false,
+        hasNoResults: false,
+        hasCaptchaSelector: false,
+      }))
 
       if (state.hasCaptchaSelector || hasCaptchaText(state.text || '')) {
         return 'captcha'
@@ -243,14 +314,66 @@ export class BrowserRunner {
       if (state.hasNoResults) {
         return 'no_results'
       }
+      if (
+        options.allowReadableFallback &&
+        Date.now() - startedAt >= 1500 &&
+        state.readyState !== 'loading' &&
+        (state.textLength > 0 || state.childElementCount > 0)
+      ) {
+        return 'readable'
+      }
       await new Promise(resolve => setTimeout(resolve, 500))
     }
     return 'timeout'
   }
 
+  private allowsReadableFallback(engine: SearchEngineId, action: SearchAction): boolean {
+    return engine === 'duckduckgo' && action === 'search'
+  }
+
+  private async detectDuckDuckGoCaptcha(
+    searchSession: Session,
+    url: string,
+    engine: SearchEngineId,
+  ): Promise<{ message: string } | null> {
+    if (engine !== 'duckduckgo') {
+      return null
+    }
+
+    try {
+      const probeUrl = buildDuckDuckGoAnomalyProbeUrl(url)
+      const response = await searchSession.fetch(probeUrl, {
+        method: 'GET',
+        headers: {
+          'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          accept: '*/*',
+        },
+      })
+      const body = await response.text()
+      if (!isDuckDuckGoAnomalyResponse(body)) {
+        return null
+      }
+      return {
+        message: 'DuckDuckGo requires human verification before Search can continue.',
+      }
+    } catch {
+      return null
+    }
+  }
+
   private looksLikeCaptcha(url: string, message: string): boolean {
     const text = `${url} ${message}`.toLowerCase()
     return text.includes('captcha') || text.includes('checkcaptchafast') || text.includes('verify')
+  }
+
+  private looksLikeDuckDuckGoBlock(engine: SearchEngineId, url: string, message: string): boolean {
+    if (engine !== 'duckduckgo') {
+      return false
+    }
+
+    const text = `${url} ${message}`.toLowerCase()
+    return text.includes('duckduckgo.com')
+      && (text.includes('err_timed_out') || text.includes('timeout'))
   }
 }
 

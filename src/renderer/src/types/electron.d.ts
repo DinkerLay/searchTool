@@ -254,6 +254,13 @@ interface UpdateStatus {
   releaseNotes: string | null
 }
 
+interface VerificationWindowRequest {
+  url: string
+  partition?: string
+  proxyMode?: 'system' | 'none'
+  title?: string
+}
+
 interface AppAPI {
   getVersion: () => Promise<string>
   checkUpdate: () => Promise<UpdateStatus>
@@ -272,6 +279,7 @@ interface AppAPI {
   showWindow: () => Promise<void>
   hideWindow: () => Promise<void>
   openExternal: (url: string) => Promise<void>
+  openVerificationWindow: (payload: VerificationWindowRequest) => Promise<void>
 }
 
 interface ConfigAPI {

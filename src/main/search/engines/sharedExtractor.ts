@@ -2,14 +2,14 @@ import { SearchAction, SearchEngineId } from '../core/types'
 
 export function createGenericExtractorScript(engine: SearchEngineId, action: SearchAction): string {
   return `
-    (() => {
+    (async () => {
       const engine = ${JSON.stringify(engine)};
       const action = ${JSON.stringify(action)};
       const clean = (value) => (value || '').replace(/\\s+/g, ' ').trim();
-      const absolutize = (href) => {
+      const absolutize = (href, baseHref = location.href) => {
         try {
           if (!href) return '';
-          const url = new URL(href, location.href);
+          const url = new URL(href, baseHref);
           if (engine === 'google' && url.pathname === '/url' && url.searchParams.get('q')) {
             return url.searchParams.get('q');
           }
@@ -19,6 +19,13 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
           return url.href;
         } catch {
           return href || '';
+        }
+      };
+      const parseDocument = (html) => {
+        try {
+          return new DOMParser().parseFromString(html, 'text/html');
+        } catch {
+          return null;
         }
       };
       const isInvalidDuckDuckGoResult = (title, href, node) => {
@@ -92,32 +99,85 @@ export function createGenericExtractorScript(engine: SearchEngineId, action: Sea
         }
       };
       const config = configs[engine];
-      const nodes = Array.from(document.querySelectorAll(config.item));
-      const results = [];
-      const seen = new Set();
-      for (const node of nodes) {
-        const titleNode = node.querySelector(config.title);
-        let linkNode = titleNode && titleNode.closest ? titleNode.closest('a') : null;
-        if (!linkNode || !linkNode.getAttribute('href')) linkNode = node.querySelector('a[href]');
-        const title = clean(titleNode ? titleNode.innerText || titleNode.textContent : '');
-        const href = absolutize(linkNode ? linkNode.getAttribute('href') : '');
-        if (!title || !/^https?:\\/\\//i.test(href) || seen.has(href)) continue;
-        if (isInvalidDuckDuckGoResult(title, href, node)) continue;
-        if (isInvalidBaiduResult(title, node)) continue;
-        seen.add(href);
-        const snippetNode = node.querySelector(config.snippet);
-        const sourceNode = node.querySelector(config.source);
-        const timeMatch = clean(node.innerText).match(/(?:\\d{4}[-年/]\\d{1,2}[-月/]\\d{1,2}|\\d+\\s*(?:hours?|days?|minutes?)\\s+ago|\\d+分钟前|\\d+小时前|\\d+天前)/i);
-        results.push({
-          title,
-          url: href,
-          snippet: clean(snippetNode ? snippetNode.innerText || snippetNode.textContent : ''),
-          source: clean(sourceNode ? sourceNode.innerText || sourceNode.textContent : ''),
-          published_at: timeMatch ? timeMatch[0] : undefined,
-        });
-        if (results.length >= 30) break;
+      const extractResults = (root, baseHref = location.href) => {
+        const nodes = Array.from(root.querySelectorAll(config.item));
+        const results = [];
+        const seen = new Set();
+        for (const node of nodes) {
+          const titleNode = node.querySelector(config.title);
+          let linkNode = titleNode && titleNode.closest ? titleNode.closest('a') : null;
+          if (!linkNode || !linkNode.getAttribute('href')) linkNode = node.querySelector('a[href]');
+          const title = clean(titleNode ? titleNode.innerText || titleNode.textContent : '');
+          const href = absolutize(linkNode ? linkNode.getAttribute('href') : '', baseHref);
+          if (!title || !/^https?:\\/\\//i.test(href) || seen.has(href)) continue;
+          if (isInvalidDuckDuckGoResult(title, href, node)) continue;
+          if (isInvalidBaiduResult(title, node)) continue;
+          seen.add(href);
+          const snippetNode = node.querySelector(config.snippet);
+          const sourceNode = node.querySelector(config.source);
+          const timeMatch = clean(node.innerText || node.textContent || '').match(/(?:\\d{4}[-年/]\\d{1,2}[-月/]\\d{1,2}|\\d+\\s*(?:hours?|days?|minutes?)\\s+ago|\\d+分钟前|\\d+小时前|\\d+天前)/i);
+          results.push({
+            title,
+            url: href,
+            snippet: clean(snippetNode ? snippetNode.innerText || snippetNode.textContent : ''),
+            source: clean(sourceNode ? sourceNode.innerText || sourceNode.textContent : ''),
+            published_at: timeMatch ? timeMatch[0] : undefined,
+          });
+          if (results.length >= 30) break;
+        }
+        return results;
+      };
+
+      const currentResults = extractResults(document);
+      if (currentResults.length > 0 || engine !== 'duckduckgo' || action !== 'search' || typeof fetch !== 'function') {
+        return currentResults;
       }
-      return results;
+
+      const fallbackParams = new URLSearchParams(location.search || '');
+      if (!fallbackParams.get('q') && location.hash) {
+        const hashParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        for (const [key, value] of hashParams.entries()) {
+          if (!fallbackParams.has(key)) {
+            fallbackParams.set(key, value);
+          }
+        }
+      }
+      if (!fallbackParams.get('q')) {
+        return currentResults;
+      }
+
+      const tryDuckDuckGoFetch = async (method) => {
+        try {
+          const requestInit = method === 'POST'
+            ? {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                body: fallbackParams.toString(),
+                credentials: 'omit',
+              }
+            : {
+                method: 'GET',
+                credentials: 'omit',
+              };
+          const target = method === 'POST'
+            ? '/html/'
+            : '/html/?' + fallbackParams.toString();
+          const response = await fetch(target, requestInit);
+          if (!response.ok) return [];
+          const html = await response.text();
+          const parsed = parseDocument(html);
+          if (!parsed) return [];
+          return extractResults(parsed, response.url || location.origin + '/html/');
+        } catch {
+          return [];
+        }
+      };
+
+      const fetchedResults = await tryDuckDuckGoFetch('POST');
+      if (fetchedResults.length > 0) {
+        return fetchedResults;
+      }
+      return await tryDuckDuckGoFetch('GET');
     })()
   `
 }

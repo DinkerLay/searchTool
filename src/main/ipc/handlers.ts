@@ -15,6 +15,7 @@ import { TrayManager } from '../tray/TrayManager'
 import { ConfigManager } from '../store/config'
 import { generateManagementSecret } from '../proxy/middleware/managementAuth'
 import { UpdaterManager } from '../updater'
+import { openVerificationWindow } from '../window/verificationWindow'
 import { DeepSeekAdapter } from '../proxy/adapters/deepseek'
 import { GLMAdapter } from '../proxy/adapters/glm'
 import { KimiAdapter } from '../proxy/adapters/kimi'
@@ -864,6 +865,22 @@ export async function registerIpcHandlers(mainWindow: BrowserWindow | null): Pro
       console.log('[APP_OPEN_EXTERNAL] Successfully opened')
     } catch (error) {
       console.error('[APP_OPEN_EXTERNAL] Error:', error)
+      throw error
+    }
+  })
+
+  ipcMain.handle(IpcChannels.APP_OPEN_VERIFICATION_WINDOW, async (_, payload: {
+    url: string
+    partition?: string
+    proxyMode?: 'system' | 'none'
+    title?: string
+  }): Promise<void> => {
+    console.log('[APP_OPEN_VERIFICATION_WINDOW] Opening URL:', payload.url, 'partition:', payload.partition)
+    try {
+      await openVerificationWindow(payload)
+      console.log('[APP_OPEN_VERIFICATION_WINDOW] Successfully opened')
+    } catch (error) {
+      console.error('[APP_OPEN_VERIFICATION_WINDOW] Error:', error)
       throw error
     }
   })

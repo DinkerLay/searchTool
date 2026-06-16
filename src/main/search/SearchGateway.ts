@@ -48,8 +48,10 @@ export class SearchGateway {
 
       const run = await runEngine(engine, action, query, requestId)
       if (!run.ok) {
-        this.circuitBreaker.recordFailure(engineId)
         const detail = run.error
+        if (this.shouldRecordFailure(detail?.error)) {
+          this.circuitBreaker.recordFailure(engineId)
+        }
         throw new SearchError(
           detail?.error.toUpperCase() || SearchErrorReason.EngineUnavailable,
           detail?.message || `Search engine failed: ${engineId}`,
@@ -108,7 +110,9 @@ export class SearchGateway {
         this.circuitBreaker.recordSuccess(engine)
       }
       for (const error of result.errors) {
-        this.circuitBreaker.recordFailure(error.engine)
+        if (this.shouldRecordFailure(error.error)) {
+          this.circuitBreaker.recordFailure(error.engine)
+        }
       }
 
       if (result.results.length === 0 && result.errors.length > 0) {
@@ -176,6 +180,10 @@ export class SearchGateway {
       this.requestStats.per_engine[engine] = (this.requestStats.per_engine[engine] || 0) + 1
     }
     this.requestStats.per_action[action] = (this.requestStats.per_action[action] || 0) + 1
+  }
+
+  private shouldRecordFailure(reason?: string): boolean {
+    return String(reason || '').toLowerCase() !== 'captcha'
   }
 }
 

@@ -4,6 +4,7 @@ import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
 
 import { matchSiteRule } from './sites/index.ts'
+import { enrichMsnExtractedMetadata } from './sites/msn.ts'
 import type { DiscoveryFetchRequest } from './request'
 
 export interface ExtractFetchContentInput {
@@ -164,12 +165,19 @@ export function extractFetchContentFromHtml(input: ExtractFetchContentInput): Ex
   const links = collectLinks(contentDocument, input.includeLinks)
   const turndown = createTurndownService(input)
   const markdown = normalizeWhitespace(turndown.turndown(contentDocument.body.innerHTML))
+  const extractedMetadata = siteRule?.id === 'msn'
+    ? enrichMsnExtractedMetadata({
+      url: new URL(input.url),
+      title: title || undefined,
+      links,
+    })
+    : {}
 
   return {
     title: title || undefined,
     site_name: siteName || undefined,
-    publisher: siteMetadata.publisher,
-    original_source_url: siteMetadata.original_source_url,
+    publisher: extractedMetadata.publisher || siteMetadata.publisher,
+    original_source_url: extractedMetadata.original_source_url || siteMetadata.original_source_url,
     published_at: publishedAt || undefined,
     byline: byline || undefined,
     excerpt: clip(excerpt, Math.min(input.maxChars, 280)),

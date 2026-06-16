@@ -15,6 +15,7 @@ export const DISCOVERY_FETCH_BROWSER_PARTITION = 'persist:discovery-fetch-browse
 
 const BROWSER_READINESS_SCRIPT = `(${createBrowserExtractionSnapshot.toString()})(document, { includeHtml: false })`
 const BROWSER_EXTRACTION_SCRIPT = `(${createBrowserExtractionSnapshot.toString()})(document, { includeHtml: true })`
+const BROWSER_SCRIPT_TIMEOUT_MS = 4000
 
 export type DiscoveryBrowserAcquisitionResult = DiscoveryFetchResponse | CaptchaEnvelope
 
@@ -24,6 +25,38 @@ function hasHtmlSnapshot(snapshot: BrowserPageSnapshot | null | undefined): snap
 
 function delay(timeoutMs: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, timeoutMs))
+}
+
+async function safeExecuteJavaScript<T>(
+  webContents: {
+    executeJavaScript: (code: string) => Promise<T>
+    isDestroyed?: () => boolean
+    getURL?: () => string
+  },
+  code: string,
+  fallback: T,
+  timeoutMs = BROWSER_SCRIPT_TIMEOUT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(() => {
+          if (typeof webContents.isDestroyed === 'function' && webContents.isDestroyed()) {
+            throw new Error('webContents destroyed before script evaluation')
+          }
+          return webContents.executeJavaScript(code)
+        })
+        .catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) {
+      clearTimeout(timer)
+    }
+  }
 }
 
 function createBrowserInteractionContext(webContents: {
@@ -152,6 +185,12 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
 
   try {
     let navigationError: Error | null = null
+    win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return
+      navigationError = new Error(
+        `Browser fetch navigation failed (${errorCode})${errorDescription ? `: ${errorDescription}` : ''}${validatedURL ? ` [${validatedURL}]` : ''}`,
+      )
+    })
     void win.loadURL(request.url).catch((error) => {
       navigationError = error instanceof Error ? error : new Error(String(error))
     })
@@ -177,8 +216,10 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
     })
 
     while (Date.now() - startedAt < request.timeoutMs) {
-      const state = await win.webContents.executeJavaScript(BROWSER_READINESS_SCRIPT)
-        .catch(() => ({
+      const state = await safeExecuteJavaScript<BrowserPageSnapshot>(
+        win.webContents,
+        BROWSER_READINESS_SCRIPT,
+        {
           readyState: 'loading',
           href: win.webContents.getURL() || request.url,
           title: '',
@@ -186,7 +227,8 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
           textLength: 0,
           text: '',
           html: '',
-        }))
+        },
+      )
 
       latestSnapshot = state
 
@@ -208,7 +250,11 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
 
       const extractionState = state.readyState === 'loading'
         ? null
-        : await win.webContents.executeJavaScript(BROWSER_EXTRACTION_SCRIPT).catch(() => null)
+        : await safeExecuteJavaScript<BrowserPageSnapshot | null>(
+          win.webContents,
+          BROWSER_EXTRACTION_SCRIPT,
+          null,
+        )
       const interactionSnapshot = hasHtmlSnapshot(extractionState) ? extractionState : state
       const siteRule = matchSiteRule(interactionSnapshot.href || request.url)
       const interactionActions = await runInteractionPolicies(
@@ -273,8 +319,11 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
       throw new Error(`Browser fetch page became readable but HTML extraction did not succeed within ${request.timeoutMs}ms`)
     }
 
-    const finalSnapshot = await win.webContents.executeJavaScript(BROWSER_EXTRACTION_SCRIPT)
-      .catch(() => latestSnapshot)
+    const finalSnapshot = await safeExecuteJavaScript<BrowserPageSnapshot | null>(
+      win.webContents,
+      BROWSER_EXTRACTION_SCRIPT,
+      latestSnapshot,
+    )
     if (!hasHtmlSnapshot(finalSnapshot)) {
       throw new Error(`Browser fetch page became readable but HTML extraction did not succeed within ${request.timeoutMs}ms`)
     }

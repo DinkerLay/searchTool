@@ -85,3 +85,54 @@ test('allows site hints to trigger lazy scroll conservatively', async () => {
   assert.equal(scrollCalls, 1)
   assert.deepEqual(actions, ['interact:lazy-scroll'])
 })
+
+test('does not permanently mark a policy as executed when it failed to act', async () => {
+  const executedPolicyIds = new Set<string>()
+  let clickAttempts = 0
+
+  const firstActions = await runInteractionPolicies(
+    createSnapshot({
+      text: 'Continue reading to see the full article.',
+      html: '<button>Continue reading</button>',
+    }),
+    {
+      clickMatchingText: async () => {
+        clickAttempts += 1
+        return []
+      },
+      clickSelectors: async () => [],
+      scrollViewport: async () => false,
+      wait: async () => undefined,
+    },
+    {
+      executedPolicyIds,
+    },
+  )
+
+  assert.deepEqual(firstActions, [])
+  assert.equal(clickAttempts, 1)
+  assert.equal(executedPolicyIds.has('continue-reading'), false)
+
+  const secondActions = await runInteractionPolicies(
+    createSnapshot({
+      text: 'Continue reading to see the full article.',
+      html: '<button>Continue reading</button>',
+    }),
+    {
+      clickMatchingText: async () => {
+        clickAttempts += 1
+        return ['Continue reading']
+      },
+      clickSelectors: async () => [],
+      scrollViewport: async () => false,
+      wait: async () => undefined,
+    },
+    {
+      executedPolicyIds,
+    },
+  )
+
+  assert.equal(clickAttempts, 2)
+  assert.deepEqual(secondActions, ['interact:continue-reading'])
+  assert.equal(executedPolicyIds.has('continue-reading'), true)
+})

@@ -34,10 +34,25 @@ test('browser acquisition owns readable-DOM extraction and publishes fetch brows
   assert.doesNotMatch(source, /document\.documentElement\.outerHTML/)
 })
 
+test('http acquisition also publishes fetch browser-view state for loading, success, and captcha flows', () => {
+  const httpPath = join(root, 'src/extensions/discovery/main/fetch/acquisition/http.ts')
+  assert.equal(existsSync(httpPath), true, 'expected http acquisition module to exist')
+
+  const source = readFileSync(httpPath, 'utf8')
+  assert.match(source, /browserViewManager\.update\('fetch'/)
+  assert.match(source, /engine:\s*'fetch'/)
+  assert.match(source, /action:\s*'read'/)
+  assert.match(source, /status:\s*'loading'/)
+  assert.match(source, /status:\s*'done'/)
+  assert.match(source, /status:\s*'captcha'/)
+  assert.match(source, /active:\s*false/)
+})
+
 test('browser acquisition captures an html-compatible extraction snapshot before reusing latestSnapshot', () => {
   const source = readFileSync(join(root, 'src/extensions/discovery/main/fetch/acquisition/browser.ts'), 'utf8')
 
-  assert.match(source, /win\.webContents\.executeJavaScript\(BROWSER_EXTRACTION_SCRIPT\)/)
+  assert.match(source, /safeExecuteJavaScript<BrowserPageSnapshot \| null>\(\s*win\.webContents,\s*BROWSER_EXTRACTION_SCRIPT/s)
+  assert.match(source, /BROWSER_SCRIPT_TIMEOUT_MS = 4000/)
   assert.match(source, /latestSnapshot = extractionState/)
 })
 

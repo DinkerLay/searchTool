@@ -418,7 +418,12 @@ export async function handleSearchBrowserViewStatus(ctx: Context): Promise<void>
 
 export async function handleSearchRecentLogs(ctx: Context): Promise<void> {
   const limit = Math.min(Math.max(Number(ctx.query.limit || 20), 1), 100)
-  const allSearchLogs = storeManager.getRequestLogs().filter(log => log.url?.startsWith('/v1/search'))
+  const allSearchLogs = storeManager.getRequestLogs().filter((log) => {
+    const path = log.url || ''
+    return path.startsWith('/v1/search')
+      || path.startsWith('/v1/ext/search')
+      || path === '/v1/ext/fetch'
+  })
   const logs = allSearchLogs
     .slice(0, limit)
     .map(log => ({
@@ -434,6 +439,7 @@ export async function handleSearchRecentLogs(ctx: Context): Promise<void> {
       latency: log.latency,
       responseStatus: log.responseStatus,
       errorMessage: log.errorMessage,
+      details: log.details,
   }))
   ctx.body = {
     total: allSearchLogs.length,
