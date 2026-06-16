@@ -3,6 +3,7 @@ import { parseHTML } from 'linkedom'
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
 
+import { matchSiteRule } from './sites/index.ts'
 import type { DiscoveryFetchRequest } from './request'
 
 export interface ExtractFetchContentInput {
@@ -18,6 +19,8 @@ export interface ExtractFetchContentInput {
 export interface ExtractFetchContentResult {
   title?: string
   site_name?: string
+  publisher?: string
+  original_source_url?: string
   published_at?: string
   byline?: string
   excerpt?: string
@@ -133,8 +136,13 @@ function clip(value: string | undefined, maxChars: number): string | undefined {
 
 export function extractFetchContentFromHtml(input: ExtractFetchContentInput): ExtractFetchContentResult {
   const document = parseDocument(input.html, input.url)
-  cleanupDocument(document, input.mode)
   absolutizeDocument(document)
+  const siteRule = matchSiteRule(input.url)
+  const siteMetadata = siteRule?.extractMetadata?.({
+    document,
+    url: new URL(input.url),
+  }) || {}
+  cleanupDocument(document, input.mode)
 
   const article = input.mode === 'readable'
     ? new Readability(document.cloneNode(true) as Document).parse()
@@ -160,6 +168,8 @@ export function extractFetchContentFromHtml(input: ExtractFetchContentInput): Ex
   return {
     title: title || undefined,
     site_name: siteName || undefined,
+    publisher: siteMetadata.publisher,
+    original_source_url: siteMetadata.original_source_url,
     published_at: publishedAt || undefined,
     byline: byline || undefined,
     excerpt: clip(excerpt, Math.min(input.maxChars, 280)),

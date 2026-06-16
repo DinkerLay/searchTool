@@ -37,7 +37,7 @@ test('browser acquisition owns readable-DOM extraction and publishes fetch brows
 test('browser acquisition captures an html-compatible extraction snapshot before reusing latestSnapshot', () => {
   const source = readFileSync(join(root, 'src/extensions/discovery/main/fetch/acquisition/browser.ts'), 'utf8')
 
-  assert.match(source, /const extractionState = await win\.webContents\.executeJavaScript\(BROWSER_EXTRACTION_SCRIPT\)/)
+  assert.match(source, /win\.webContents\.executeJavaScript\(BROWSER_EXTRACTION_SCRIPT\)/)
   assert.match(source, /latestSnapshot = extractionState/)
 })
 

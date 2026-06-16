@@ -88,6 +88,47 @@ test('runFetchPipeline appends a normalized browser fallback action when the bro
   assert.deepEqual(response.actions_taken, ['acquire:http', 'fallback:browser', 'acquire:browser', 'extract:shadow-dom'])
 })
 
+test('runFetchPipeline escalates auto mode to the browser when http quality is weak', async () => {
+  const { runFetchPipeline } = await loadOrchestrator()
+  let browserCalls = 0
+
+  const response = await runFetchPipeline(buildRequest(), {
+    acquireHttp: async (request: any) => ({
+      rawHtml: '<html><body><article><button>Continue reading</button><p>More for You</p></article></body></html>',
+      contentType: 'text/html; charset=utf-8',
+      extracted: {
+        ok: true,
+        url: request.url,
+        final_url: request.url,
+        fetch_method: 'http',
+        title: 'MSN',
+        text: 'Continue reading More for You',
+        markdown: 'Continue reading',
+        actions_taken: ['acquire:http'],
+      },
+    }),
+    acquireBrowser: async (request: any) => {
+      browserCalls += 1
+      return {
+        ok: true,
+        url: request.url,
+        final_url: `${request.url}?rendered=1`,
+        fetch_method: 'browser',
+        title: 'Recovered article',
+        text: 'Rendered article body '.repeat(80),
+        markdown: '# Recovered article\n\n' + 'Rendered article body '.repeat(40),
+        actions_taken: ['acquire:browser', 'extract:shadow-dom'],
+      }
+    },
+  })
+
+  assert.equal(browserCalls, 1)
+  assert.equal(response.fetch_method, 'browser')
+  assert.equal(response.final_url, 'https://example.com/article?rendered=1')
+  assert.deepEqual(response.actions_taken, ['acquire:http', 'fallback:browser', 'acquire:browser', 'extract:shadow-dom'])
+  assert.ok((response.quality?.score || 0) >= 0.6)
+})
+
 test('runFetchPipeline still honors an explicit browser render request after the http probe', async () => {
   const { runFetchPipeline } = await loadOrchestrator()
   let httpCalls = 0
