@@ -2,27 +2,12 @@ import { BrowserWindow, session } from 'electron'
 
 import { hasCaptchaText } from '../../../../main/search/browser/waiters'
 import { buildCaptchaEnvelope } from '../../shared/captcha'
+import type { DiscoveryFetchResponse } from './contracts'
 import { extractFetchContentFromHtml } from './extractor'
 import { DiscoveryFetchRequest, shouldFallbackToBrowser } from './request'
 
 const FETCH_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
 
-export interface DiscoveryFetchResponse {
-  ok?: boolean
-  url: string
-  final_url: string
-  title?: string
-  site_name?: string
-  published_at?: string
-  byline?: string
-  excerpt?: string
-  markdown?: string
-  text?: string
-  html?: string
-  links?: Array<{ text: string; url: string }>
-  content_type?: string
-  fetch_method: 'http' | 'browser'
-}
 
 export class DiscoveryFetchService {
   async fetch(request: DiscoveryFetchRequest): Promise<DiscoveryFetchResponse | ReturnType<typeof buildCaptchaEnvelope>> {
