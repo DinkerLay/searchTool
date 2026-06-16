@@ -87,6 +87,21 @@ export function shouldFallbackToBrowser(options: {
     return true
   }
 
+  // When the HTTP path already extracted a substantial amount of readable text,
+  // prefer that result over forcing a slower browser fallback on app-shell sites.
+  if (options.textLength >= 800) {
+    return false
+  }
+
   const html = options.html || ''
   return /__NEXT_DATA__|id="__next"|type=["']module["']|data-reactroot|application\/ld\+json/i.test(html)
+}
+
+export function isBrowserPageReadyForExtraction(options: {
+  readyState?: string
+  textLength: number
+}): boolean {
+  const readyState = (options.readyState || '').toLowerCase()
+  if (readyState === 'loading') return false
+  return options.textLength >= 120
 }

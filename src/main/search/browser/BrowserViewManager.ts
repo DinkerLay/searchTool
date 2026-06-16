@@ -2,13 +2,16 @@ import { BrowserWindow } from 'electron'
 import { SearchAction, SearchEngineId } from '../core/types'
 
 export type BrowserViewMode = 'hidden' | 'dock' | 'window'
+export type BrowserViewEngine = SearchEngineId | 'fetch'
+export type BrowserViewAction = SearchAction | 'read'
 
 export interface BrowserViewSnapshot {
   active: boolean
   mode: BrowserViewMode
-  engine?: SearchEngineId
-  action?: SearchAction
+  engine?: BrowserViewEngine
+  action?: BrowserViewAction
   url?: string
+  partition?: string
   status?: string
   message?: string
   proxyMode?: 'system' | 'none'
@@ -51,7 +54,7 @@ class BrowserViewManager {
     this.debugWindow = new BrowserWindow({
       width: 1200,
       height: 820,
-      title: 'Chat2API Search Browser View',
+      title: 'Chat2API Browser View',
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
