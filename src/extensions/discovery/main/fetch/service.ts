@@ -53,6 +53,8 @@ export class DiscoveryFetchService {
         engine: 'fetch',
         action: 'read',
         verifyUrl: finalUrl,
+        verifyPartition: 'persist:discovery-fetch-http',
+        verifyProxyMode: request.proxyMode,
         message: 'Human verification required before the page content can be fetched.',
       })
     }
@@ -124,6 +126,8 @@ export class DiscoveryFetchService {
             engine: 'fetch',
             action: 'read',
             verifyUrl: win.webContents.getURL() || request.url,
+            verifyPartition: partition,
+            verifyProxyMode: request.proxyMode,
             message: 'Human verification required before the page content can be fetched.',
           })
         }
@@ -143,6 +147,8 @@ export class DiscoveryFetchService {
           engine: 'fetch',
           action: 'read',
           verifyUrl: finalUrl,
+          verifyPartition: partition,
+          verifyProxyMode: request.proxyMode,
           message: 'Human verification required before the page content can be fetched.',
         })
       }

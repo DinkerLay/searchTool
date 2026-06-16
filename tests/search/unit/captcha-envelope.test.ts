@@ -8,6 +8,8 @@ test('builds a machine-readable captcha envelope', () => {
     engine: 'google',
     action: 'search',
     verifyUrl: 'https://www.google.com/sorry/index',
+    verifyPartition: 'persist:search-google',
+    verifyProxyMode: 'system',
     message: 'Human verification required',
   })
 
@@ -16,6 +18,8 @@ test('builds a machine-readable captcha envelope', () => {
   assert.equal(envelope.engine, 'google')
   assert.equal(envelope.action, 'search')
   assert.equal(envelope.verify_url, 'https://www.google.com/sorry/index')
+  assert.equal(envelope.verify_partition, 'persist:search-google')
+  assert.equal(envelope.verify_proxy_mode, 'system')
   assert.equal(envelope.message, 'Human verification required')
 })
 
