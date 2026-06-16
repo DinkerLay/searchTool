@@ -48,6 +48,14 @@ test('browser acquisition classifies readable-timeout failures as timeout state'
   assert.match(source, /includes\('did not become readable within'\)/)
 })
 
+test('browser acquisition never feeds a readiness-only snapshot into the downstream extractor', () => {
+  const source = readFileSync(join(root, 'src/extensions/discovery/main/fetch/acquisition/browser.ts'), 'utf8')
+
+  assert.match(source, /Browser fetch page became readable but HTML extraction did not succeed within/)
+  assert.match(source, /if \(!hasHtmlSnapshot\(finalSnapshot\)\)/)
+  assert.doesNotMatch(source, /const html = finalSnapshot\.html \|\| ''/)
+})
+
 test('browser view manager keeps separate snapshots for search and fetch', async () => {
   const { browserViewManager } = await import('../../../src/main/search/browser/BrowserViewManager.ts')
 

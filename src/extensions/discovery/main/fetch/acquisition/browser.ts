@@ -26,6 +26,10 @@ interface BrowserExtractionSnapshot {
 
 export type DiscoveryBrowserAcquisitionResult = DiscoveryFetchResponse | CaptchaEnvelope
 
+function hasHtmlSnapshot(snapshot: BrowserExtractionSnapshot | null | undefined): snapshot is BrowserExtractionSnapshot & { html: string } {
+  return Boolean(snapshot && typeof snapshot.html === 'string')
+}
+
 function updateFetchBrowserView(partial: {
   active?: boolean
   url?: string
@@ -116,7 +120,7 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
       if (isBrowserPageReadyForExtraction(state)) {
         const extractionState = await win.webContents.executeJavaScript(BROWSER_EXTRACTION_SCRIPT)
           .catch(() => null)
-        if (extractionState && typeof extractionState.html === 'string') {
+        if (hasHtmlSnapshot(extractionState)) {
           latestSnapshot = extractionState
           updateFetchBrowserView({
             status: 'extracting',
@@ -153,10 +157,17 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
       throw new Error(`Browser fetch page did not become readable within ${request.timeoutMs}ms`)
     }
 
+    if (!hasHtmlSnapshot(latestSnapshot)) {
+      throw new Error(`Browser fetch page became readable but HTML extraction did not succeed within ${request.timeoutMs}ms`)
+    }
+
     const finalSnapshot = await win.webContents.executeJavaScript(BROWSER_EXTRACTION_SCRIPT)
       .catch(() => latestSnapshot)
+    if (!hasHtmlSnapshot(finalSnapshot)) {
+      throw new Error(`Browser fetch page became readable but HTML extraction did not succeed within ${request.timeoutMs}ms`)
+    }
     const finalUrl = finalSnapshot.href || win.webContents.getURL() || request.url
-    const html = finalSnapshot.html || ''
+    const html = finalSnapshot.html
     const contentType = finalSnapshot.contentType || 'text/html'
     const text = finalSnapshot.text || latestSnapshot.text || ''
 
@@ -205,7 +216,9 @@ export async function acquireFetchViaBrowser(request: DiscoveryFetchRequest): Pr
     const message = error instanceof Error ? error.message : String(error)
     const normalizedMessage = message.toLowerCase()
     updateFetchBrowserView({
-      status: normalizedMessage.includes('timeout') || normalizedMessage.includes('did not become readable within')
+      status: normalizedMessage.includes('timeout')
+        || normalizedMessage.includes('did not become readable within')
+        || normalizedMessage.includes('did not succeed within')
         ? 'timeout'
         : 'navigation_error',
       message,
